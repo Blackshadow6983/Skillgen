@@ -27,19 +27,64 @@ function parseAllowedOrigins(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
+const DEV_DEFAULT_SECRET_KEY =
+  "skillgen_super_secret_jwt_key_change_in_production_32bytes_min!";
+const DEV_DEFAULT_ENCRYPTION_KEY =
+  "skillgen_aes_gcm_256_field_encryption_key_change_in_prod_32b!";
+
+export function resolveRuntimeSecrets(env: NodeJS.ProcessEnv): {
+  secretKey: string;
+  encryptionKey: string;
+  isProduction: boolean;
+} {
+  const appEnv = (env.APP_ENV || env.NODE_ENV || "development").toLowerCase();
+  const isProduction = appEnv === "production";
+
+  const rawSecret = env.SECRET_KEY || env.JWT_SECRET_KEY || "";
+  const rawEncryption = env.ENCRYPTION_KEY || env.FIELD_ENCRYPTION_KEY || "";
+
+  if (isProduction) {
+    if (
+      !rawSecret ||
+      rawSecret === DEV_DEFAULT_SECRET_KEY ||
+      rawSecret.length < 32
+    ) {
+      throw new Error(
+        "Production startup blocked: SECRET_KEY (or JWT_SECRET_KEY) must be set to a strong non-default secret (>=32 characters)."
+      );
+    }
+    if (
+      !rawEncryption ||
+      rawEncryption === DEV_DEFAULT_ENCRYPTION_KEY ||
+      rawEncryption.length < 32
+    ) {
+      throw new Error(
+        "Production startup blocked: ENCRYPTION_KEY (or FIELD_ENCRYPTION_KEY) must be set to a strong non-default secret (>=32 characters)."
+      );
+    }
+    if (!env.DATABASE_URL) {
+      throw new Error(
+        "Production startup blocked: DATABASE_URL must be configured."
+      );
+    }
+  }
+
+  return {
+    secretKey: rawSecret || DEV_DEFAULT_SECRET_KEY,
+    encryptionKey: rawEncryption || DEV_DEFAULT_ENCRYPTION_KEY,
+    isProduction,
+  };
+}
+
+const runtimeSecrets = resolveRuntimeSecrets(process.env);
+
 export const settings = {
   APP_NAME: process.env.APP_NAME || "SkillGen API",
   APP_ENV: process.env.APP_ENV || "development",
   API_V1_PREFIX: process.env.API_V1_PREFIX || "/api/v1",
   PORT: Number(process.env.PORT || 8000),
-  SECRET_KEY:
-    process.env.SECRET_KEY ||
-    process.env.JWT_SECRET_KEY ||
-    "skillgen_super_secret_jwt_key_change_in_production_32bytes_min!",
-  ENCRYPTION_KEY:
-    process.env.ENCRYPTION_KEY ||
-    process.env.FIELD_ENCRYPTION_KEY ||
-    "skillgen_aes_gcm_256_field_encryption_key_change_in_prod_32b!",
+  SECRET_KEY: runtimeSecrets.secretKey,
+  ENCRYPTION_KEY: runtimeSecrets.encryptionKey,
   ALGORITHM: (process.env.ALGORITHM || "HS256") as "HS256",
   ACCESS_TOKEN_EXPIRE_MINUTES: Number(
     process.env.ACCESS_TOKEN_EXPIRE_MINUTES || 60 * 24

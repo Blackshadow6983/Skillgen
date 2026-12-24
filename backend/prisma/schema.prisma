@@ -69,13 +69,16 @@ model admin_permissions {
 }
 
 model assessment_questions {
-  id            String  @id @default(uuid()) @db.VarChar(36)
-  category      String  @db.VarChar(100)
-  question_text String
-  question_type String? @db.VarChar(50)
-  weight        Float?
-  options       Json    @db.Json
-  order_index   Int?
+  id               String  @id @default(uuid()) @db.VarChar(36)
+  category         String  @db.VarChar(100)
+  question_text    String
+  question_type    String? @db.VarChar(50)
+  weight           Float?
+  options          Json    @db.Json
+  order_index      Int?
+  riasec_dimension String? @db.VarChar(32)
+  target_group     String? @default("all") @db.VarChar(32)
+  is_active        Boolean @default(true)
 }
 
 model assessment_submissions {
@@ -288,6 +291,16 @@ model career_assessments {
   user_id                String                   @db.VarChar(36)
   responses              Json                     @db.Json
   completed_at           DateTime                 @default(now()) @db.Timestamptz(6)
+  student_group          String?                  @db.VarChar(32)
+  stream_or_branch       String?                  @db.VarChar(100)
+  year_of_study          String?                  @db.VarChar(50)
+  riasec_scores          Json?
+  aptitude_score         Float?
+  skill_track            String?                  @db.VarChar(100)
+  skill_quiz_score       Float?
+  skill_level            String?                  @db.VarChar(32)
+  weights_snapshot       Json?
+  top_recommendations    Json?
   users                  users                    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   career_recommendations career_recommendations[]
 
@@ -315,14 +328,15 @@ model career_courses {
 }
 
 model career_exams {
-  id              String   @id @default(uuid()) @db.VarChar(36)
-  career_id       String   @db.VarChar(36)
-  exam_name       String   @db.VarChar(150)
-  conducting_body String?  @db.VarChar(150)
-  exam_level      String   @db.VarChar(50)
-  official_url    String?  @db.VarChar(255)
-  created_at      DateTime @default(now()) @db.Timestamptz(6)
-  careers         careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id               String   @id @default(uuid()) @db.VarChar(36)
+  career_id        String   @db.VarChar(36)
+  exam_name        String   @db.VarChar(150)
+  conducting_body  String?  @db.VarChar(150)
+  exam_level       String   @db.VarChar(50)
+  official_url     String?  @db.VarChar(255)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  last_verified_at DateTime @default(now()) @db.Timestamptz(6)
+  careers          careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([career_id], map: "ix_career_exams_career_id")
   @@index([exam_name], map: "ix_career_exams_exam_name")
@@ -450,6 +464,9 @@ model careers {
   related_professions        Json                      @db.Json
   created_at                 DateTime @default(now())                  @db.Timestamptz(6)
   updated_at                 DateTime @default(now())                  @db.Timestamptz(6) @updatedAt
+  last_verified_at           DateTime @default(now())                  @db.Timestamptz(6)
+  has_skill_quiz             Boolean  @default(false)
+  skill_track                String?                                   @db.VarChar(100)
   career_courses             career_courses[]
   career_exams               career_exams[]
   career_qualifications      career_qualifications[]
@@ -710,6 +727,7 @@ model courses {
   rating                String?              @db.VarChar(20)
   enrollment_count      String?              @db.VarChar(50)
   created_at            DateTime @default(now())             @db.Timestamptz(6)
+  last_verified_at      DateTime @default(now())             @db.Timestamptz(6)
   course_providers      course_providers     @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   user_saved_courses    user_saved_courses[]
 }
@@ -1905,12 +1923,15 @@ model user_saved_careers {
 }
 
 model user_saved_courses {
-  id        String   @id @default(uuid()) @db.VarChar(36)
-  user_id   String   @db.VarChar(36)
-  course_id String   @db.VarChar(36)
-  saved_at  DateTime @default(now()) @db.Timestamptz(6)
-  courses   courses  @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  users     users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  user_id      String    @db.VarChar(36)
+  course_id    String    @db.VarChar(36)
+  saved_at     DateTime  @default(now()) @db.Timestamptz(6)
+  status       String    @default("saved") @db.VarChar(32)
+  started_at   DateTime? @db.Timestamptz(6)
+  completed_at DateTime? @db.Timestamptz(6)
+  courses      courses   @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([user_id, course_id], map: "uix_user_course_save")
 }
@@ -1969,6 +1990,7 @@ model users {
   creator_ratings                                                                creator_ratings[]
   deployments                                                                    deployments[]
   github_accounts                                                                github_accounts?
+  guidance_quiz_attempts                                                         guidance_quiz_attempts[]
   hackathon_teams                                                                hackathon_teams[]
   hosting_connections                                                            hosting_connections[]
   institute_assessments                                                          institute_assessments[]
@@ -2042,4 +2064,45 @@ model work_experience_records {
   @@index([assignment_id], map: "ix_work_experience_records_assignment_id")
   @@index([organization_id], map: "ix_work_experience_records_organization_id")
   @@index([student_user_id], map: "ix_work_experience_records_student_user_id")
+}
+
+model guidance_scoring_weights {
+  id              String   @id @default(uuid()) @db.VarChar(36)
+  group_key       String   @unique @db.VarChar(32)
+  riasec_weight   Float    @default(0.6)
+  aptitude_weight Float    @default(0.4)
+  skill_weight    Float    @default(0.0)
+  updated_at      DateTime @default(now()) @db.Timestamptz(6) @updatedAt
+}
+
+model guidance_quiz_questions {
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  track              String   @db.VarChar(64)
+  target_group       String   @default("engineering") @db.VarChar(32)
+  difficulty         String   @default("Beginner") @db.VarChar(32)
+  question_text      String
+  options            Json
+  correct_index      Int
+  explanation        String?
+  time_limit_seconds Int      @default(60)
+  is_active          Boolean  @default(true)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([track], map: "ix_guidance_quiz_questions_track")
+}
+
+model guidance_quiz_attempts {
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  user_id            String   @db.VarChar(36)
+  student_group      String   @db.VarChar(32)
+  track              String   @db.VarChar(64)
+  score_percentage   Float
+  correct_count      Int
+  total_questions    Int
+  placed_level       String?  @db.VarChar(32)
+  time_taken_seconds Int      @default(0)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  users              users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], map: "ix_guidance_quiz_attempts_user_id")
 }

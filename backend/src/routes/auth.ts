@@ -5,6 +5,7 @@ import { settings } from "../config/env.js";
 import { prisma } from "../config/db.js";
 import { sendOtpEmail } from "../utils/email.js";
 import { asyncHandler, HttpError } from "../middleware/errorHandler.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 import {
   createAccessToken,
   encryptField,
@@ -18,6 +19,53 @@ import { parseBody } from "../middleware/validate.js";
 import { buildUserOut } from "../serializers/index.js";
 
 const router = Router();
+
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+
+function ipEmailKey(req: { ip?: string; socket?: { remoteAddress?: string }; body?: unknown }): string {
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  const body = req.body as { email?: unknown } | undefined;
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  return email ? `${ip}:${email}` : ip;
+}
+
+const signUpLimiter = createRateLimiter({
+  windowMs: RATE_WINDOW_MS,
+  maxRequests: 10,
+  keyPrefix: "auth_signup",
+  message: "Too many sign-up attempts. Please try again in 15 minutes.",
+});
+
+const signInLimiter = createRateLimiter({
+  windowMs: RATE_WINDOW_MS,
+  maxRequests: 10,
+  keyPrefix: "auth_signin",
+  keyGenerator: ipEmailKey,
+  message: "Too many failed sign-in attempts. Please try again in 15 minutes.",
+});
+
+const verifyOtpLimiter = createRateLimiter({
+  windowMs: RATE_WINDOW_MS,
+  maxRequests: 10,
+  keyPrefix: "auth_verify_otp",
+  keyGenerator: ipEmailKey,
+  message: "Too many verification attempts. Please try again later.",
+});
+
+const otpRequestLimiter = createRateLimiter({
+  windowMs: RATE_WINDOW_MS,
+  maxRequests: 5,
+  keyPrefix: "auth_otp_req",
+  message: "Too many verification code requests. Please wait 15 minutes.",
+});
+
+const resetPasswordLimiter = createRateLimiter({
+  windowMs: RATE_WINDOW_MS,
+  maxRequests: 10,
+  keyPrefix: "auth_reset_pwd",
+  keyGenerator: ipEmailKey,
+  message: "Too many password reset attempts. Please try again later.",
+});
 
 const userInclude = {
   user_profiles: true,
@@ -103,6 +151,7 @@ const ResetPasswordSchema = z.object({
 
 router.post(
   "/sign-up",
+  signUpLimiter,
   asyncHandler(async (req, res) => {
     const data = parseBody(SignUpSchema, req.body);
     const emailLower = data.email.toLowerCase();
@@ -221,6 +270,10 @@ router.post(
     });
 
     const emailResult = await sendOtpEmail(emailLower, otp, data.full_name);
+    const isProd = settings.APP_ENV.toLowerCase() === "production";
+    if (!emailResult.success && isProd) {
+      throw new HttpError(503, emailResult.message);
+    }
 
     res.status(201).json({
       status: "success",
@@ -228,13 +281,17 @@ router.post(
       email: emailLower,
       expires_in_minutes: settings.OTP_EXPIRE_MINUTES,
       email_sent: emailResult.success,
-      dev_otp: emailResult.meta.dev_mode ? emailResult.meta.otp : null,
+      dev_otp:
+        !isProd && emailResult.meta.dev_mode === true
+          ? emailResult.meta.otp
+          : null,
     });
   })
 );
 
 router.post(
   "/verify-otp",
+  verifyOtpLimiter,
   asyncHandler(async (req, res) => {
     const data = parseBody(VerifyOtpSchema, req.body);
     const emailLower = data.email.toLowerCase();
@@ -306,6 +363,7 @@ router.post(
 
 router.post(
   "/resend-otp",
+  otpRequestLimiter,
   asyncHandler(async (req, res) => {
     const data = parseBody(ResendOtpSchema, req.body);
     const emailLower = data.email.toLowerCase();
@@ -362,19 +420,27 @@ router.post(
 
     const recipientName = user.user_profiles?.full_name || "Student";
     const emailResult = await sendOtpEmail(emailLower, otp, recipientName);
+    const isProd = settings.APP_ENV.toLowerCase() === "production";
+    if (!emailResult.success && isProd) {
+      throw new HttpError(503, emailResult.message);
+    }
 
     res.json({
       status: "success",
       message: emailResult.message,
       cooldown_seconds: settings.OTP_RESEND_COOLDOWN_SECONDS,
       email_sent: emailResult.success,
-      dev_otp: emailResult.meta.dev_mode ? emailResult.meta.otp : null,
+      dev_otp:
+        !isProd && emailResult.meta.dev_mode === true
+          ? emailResult.meta.otp
+          : null,
     });
   })
 );
 
 router.post(
   "/sign-in",
+  signInLimiter,
   asyncHandler(async (req, res) => {
     const data = parseBody(SignInSchema, req.body);
     const emailLower = data.email.toLowerCase();
@@ -417,6 +483,7 @@ router.post(
 
 router.post(
   "/forgot-password",
+  otpRequestLimiter,
   asyncHandler(async (req, res) => {
     const data = parseBody(ForgotPasswordSchema, req.body);
     const emailLower = data.email.toLowerCase();
@@ -455,18 +522,26 @@ router.post(
 
     const recipientName = user.user_profiles?.full_name || "Student";
     const emailResult = await sendOtpEmail(emailLower, otp, recipientName);
+    const isProd = settings.APP_ENV.toLowerCase() === "production";
+    if (!emailResult.success && isProd) {
+      throw new HttpError(503, emailResult.message);
+    }
 
     res.json({
       status: "success",
       message:
         "If an account exists, a password reset code has been sent to your email.",
-      dev_otp: emailResult.meta.dev_mode ? emailResult.meta.otp : null,
+      dev_otp:
+        !isProd && emailResult.meta.dev_mode === true
+          ? emailResult.meta.otp
+          : null,
     });
   })
 );
 
 router.post(
   "/reset-password",
+  resetPasswordLimiter,
   asyncHandler(async (req, res) => {
     const data = parseBody(ResetPasswordSchema, req.body);
     const emailLower = data.email.toLowerCase();

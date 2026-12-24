@@ -7,7 +7,7 @@ import { prisma } from "../config/db.js";
 import { asyncHandler, HttpError } from "../middleware/errorHandler.js";
 import { hashPassword } from "../utils/security.js";
 import { parseBody } from "../middleware/validate.js";
-import { buildCareerOut, buildUserOut } from "../serializers/index.js";
+import { buildCareerOut, buildCourseOut, buildUserOut } from "../serializers/index.js";
 
 const router = Router();
 router.use(requireAdmin);
@@ -126,6 +126,63 @@ const CategoryUpdateSchema = z.object({
   name: z.string().optional(),
   description: z.string().optional().nullable(),
   icon: z.string().optional().nullable(),
+});
+
+const AssessmentQuestionSchema = z.object({
+  category: z.string().min(2).max(100),
+  question_text: z.string().min(5),
+  question_type: z.string().default("multiple_choice"),
+  weight: z.number().min(0.1).max(10).default(1.0),
+  riasec_dimension: z
+    .enum([
+      "Realistic",
+      "Investigative",
+      "Artistic",
+      "Social",
+      "Enterprising",
+      "Conventional",
+    ])
+    .optional()
+    .nullable(),
+  target_group: z.string().default("all"),
+  order_index: z.number().int().min(1).default(1),
+  options: z.array(z.record(z.unknown())).min(2),
+  is_active: z.boolean().default(true),
+});
+
+const GuidanceQuizQuestionSchema = z.object({
+  track: z.string().min(2).max(64),
+  target_group: z.enum(["school", "engineering"]).default("engineering"),
+  difficulty: z.enum(["Beginner", "Intermediate"]).default("Beginner"),
+  question_text: z.string().min(5),
+  options: z.array(z.string()).min(2),
+  correct_index: z.number().int().min(0),
+  explanation: z.string().optional().nullable(),
+  time_limit_seconds: z.number().int().min(15).max(300).default(60),
+  is_active: z.boolean().default(true),
+});
+
+const AdminCourseSchema = z.object({
+  provider_id: z.string().min(1),
+  title: z.string().min(2).max(200),
+  description: z.string().min(5),
+  official_url: z.string().url(),
+  difficulty: z.enum(["Beginner", "Intermediate", "Advanced"]).default("Beginner"),
+  duration: z.string().optional().default("Self-Paced"),
+  is_free: z.boolean().default(true),
+  price_info: z.string().optional().nullable(),
+  certificate_available: z.boolean().default(true),
+  course_type: z.string().optional().default("Industry Certification"),
+  skills: z.array(z.string()).default([]),
+  related_careers: z.array(z.string()).default([]),
+  rating: z.string().optional().default("4.8"),
+  enrollment_count: z.string().optional().default("10k+"),
+});
+
+const ScoringWeightsUpdateSchema = z.object({
+  riasec_weight: z.number().min(0).max(1),
+  aptitude_weight: z.number().min(0).max(1),
+  skill_weight: z.number().min(0).max(1),
 });
 
 router.get(
@@ -958,6 +1015,287 @@ router.delete(
     await prisma.career_categories.delete({ where: { id: cat.id } });
     fastCache.clear();
     res.json({ status: "success", message: `Category '${name}' deleted.` });
+  })
+);
+
+// =============================================================================
+// SYNOPSIS P1 ADMIN: QUESTIONS, CURATED COURSES & SCORING WEIGHTS MANAGEMENT
+// =============================================================================
+
+router.get(
+  "/questions",
+  asyncHandler(async (_req, res) => {
+    const questions = await prisma.assessment_questions.findMany({
+      orderBy: { order_index: "asc" },
+    });
+    res.json(questions);
+  })
+);
+
+router.post(
+  "/questions",
+  asyncHandler(async (req, res) => {
+    const data = parseBody(AssessmentQuestionSchema, req.body);
+    const created = await prisma.assessment_questions.create({
+      data: {
+        category: data.category,
+        question_text: data.question_text,
+        question_type: data.question_type,
+        weight: data.weight,
+        riasec_dimension: data.riasec_dimension ?? null,
+        target_group: data.target_group,
+        order_index: data.order_index,
+        options: data.options as Prisma.InputJsonValue,
+        is_active: data.is_active,
+      },
+    });
+    fastCache.clear();
+    res.status(201).json(created);
+  })
+);
+
+router.put(
+  "/questions/:questionId",
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.assessment_questions.findUnique({
+      where: { id: req.params.questionId },
+    });
+    if (!existing) throw new HttpError(404, "Assessment question not found.");
+    const data = parseBody(AssessmentQuestionSchema.partial(), req.body);
+    const updated = await prisma.assessment_questions.update({
+      where: { id: existing.id },
+      data: {
+        ...(data.category !== undefined ? { category: data.category } : {}),
+        ...(data.question_text !== undefined ? { question_text: data.question_text } : {}),
+        ...(data.question_type !== undefined ? { question_type: data.question_type } : {}),
+        ...(data.weight !== undefined ? { weight: data.weight } : {}),
+        ...(data.riasec_dimension !== undefined ? { riasec_dimension: data.riasec_dimension } : {}),
+        ...(data.target_group !== undefined ? { target_group: data.target_group } : {}),
+        ...(data.order_index !== undefined ? { order_index: data.order_index } : {}),
+        ...(data.options !== undefined ? { options: data.options as Prisma.InputJsonValue } : {}),
+        ...(data.is_active !== undefined ? { is_active: data.is_active } : {}),
+      },
+    });
+    fastCache.clear();
+    res.json(updated);
+  })
+);
+
+router.delete(
+  "/questions/:questionId",
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.assessment_questions.findUnique({
+      where: { id: req.params.questionId },
+    });
+    if (!existing) throw new HttpError(404, "Assessment question not found.");
+    await prisma.assessment_questions.delete({ where: { id: existing.id } });
+    fastCache.clear();
+    res.json({ status: "success", message: "Assessment question deleted." });
+  })
+);
+
+router.get(
+  "/guidance-questions",
+  asyncHandler(async (req, res) => {
+    const track = (req.query.track as string) || undefined;
+    const rows = await prisma.guidance_quiz_questions.findMany({
+      where: track ? { track } : undefined,
+      orderBy: [{ track: "asc" }, { created_at: "asc" }],
+    });
+    res.json(rows);
+  })
+);
+
+router.post(
+  "/guidance-questions",
+  asyncHandler(async (req, res) => {
+    const data = parseBody(GuidanceQuizQuestionSchema, req.body);
+    if (data.correct_index >= data.options.length) {
+      throw new HttpError(400, "correct_index must point to an option.");
+    }
+    const created = await prisma.guidance_quiz_questions.create({
+      data: {
+        track: data.track,
+        target_group: data.target_group,
+        difficulty: data.difficulty,
+        question_text: data.question_text,
+        options: data.options as Prisma.InputJsonValue,
+        correct_index: data.correct_index,
+        explanation: data.explanation ?? null,
+        time_limit_seconds: data.time_limit_seconds,
+        is_active: data.is_active,
+      },
+    });
+    res.status(201).json(created);
+  })
+);
+
+router.put(
+  "/guidance-questions/:questionId",
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.guidance_quiz_questions.findUnique({
+      where: { id: req.params.questionId },
+    });
+    if (!existing) throw new HttpError(404, "Quiz question not found.");
+    const data = parseBody(GuidanceQuizQuestionSchema.partial(), req.body);
+    const updated = await prisma.guidance_quiz_questions.update({
+      where: { id: existing.id },
+      data: {
+        ...(data.track !== undefined ? { track: data.track } : {}),
+        ...(data.target_group !== undefined ? { target_group: data.target_group } : {}),
+        ...(data.difficulty !== undefined ? { difficulty: data.difficulty } : {}),
+        ...(data.question_text !== undefined ? { question_text: data.question_text } : {}),
+        ...(data.options !== undefined ? { options: data.options as Prisma.InputJsonValue } : {}),
+        ...(data.correct_index !== undefined ? { correct_index: data.correct_index } : {}),
+        ...(data.explanation !== undefined ? { explanation: data.explanation } : {}),
+        ...(data.time_limit_seconds !== undefined ? { time_limit_seconds: data.time_limit_seconds } : {}),
+        ...(data.is_active !== undefined ? { is_active: data.is_active } : {}),
+      },
+    });
+    res.json(updated);
+  })
+);
+
+router.delete(
+  "/guidance-questions/:questionId",
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.guidance_quiz_questions.findUnique({
+      where: { id: req.params.questionId },
+    });
+    if (!existing) throw new HttpError(404, "Quiz question not found.");
+    await prisma.guidance_quiz_questions.delete({ where: { id: existing.id } });
+    res.json({ status: "success", message: "Quiz question deleted." });
+  })
+);
+
+router.get(
+  "/courses",
+  asyncHandler(async (_req, res) => {
+    const rows = await prisma.courses.findMany({
+      include: { course_providers: true },
+      orderBy: { title: "asc" },
+    });
+    res.json(rows.map((c) => buildCourseOut(c, new Set<string>())));
+  })
+);
+
+router.post(
+  "/courses",
+  asyncHandler(async (req, res) => {
+    const data = parseBody(AdminCourseSchema, req.body);
+    const provider = await prisma.course_providers.findUnique({
+      where: { id: data.provider_id },
+    });
+    if (!provider) throw new HttpError(404, "Course provider not found.");
+
+    const created = await prisma.courses.create({
+      data: {
+        provider_id: data.provider_id,
+        title: data.title,
+        description: data.description,
+        official_url: data.official_url,
+        difficulty: data.difficulty,
+        duration: data.duration,
+        is_free: data.is_free,
+        price_info: data.price_info ?? (data.is_free ? "Free" : "Paid"),
+        certificate_available: data.certificate_available,
+        course_type: data.course_type,
+        skills: data.skills as Prisma.InputJsonValue,
+        related_careers: data.related_careers as Prisma.InputJsonValue,
+        rating: data.rating,
+        enrollment_count: data.enrollment_count,
+        last_verified_at: new Date(),
+      },
+      include: { course_providers: true },
+    });
+    fastCache.clear();
+    res.status(201).json(buildCourseOut(created, new Set<string>()));
+  })
+);
+
+router.put(
+  "/courses/:courseId",
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.courses.findUnique({
+      where: { id: req.params.courseId },
+    });
+    if (!existing) throw new HttpError(404, "Course not found.");
+    const data = parseBody(AdminCourseSchema.partial(), req.body);
+    const updated = await prisma.courses.update({
+      where: { id: existing.id },
+      data: {
+        ...(data.provider_id !== undefined ? { provider_id: data.provider_id } : {}),
+        ...(data.title !== undefined ? { title: data.title } : {}),
+        ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.official_url !== undefined ? { official_url: data.official_url } : {}),
+        ...(data.difficulty !== undefined ? { difficulty: data.difficulty } : {}),
+        ...(data.duration !== undefined ? { duration: data.duration } : {}),
+        ...(data.is_free !== undefined ? { is_free: data.is_free } : {}),
+        ...(data.price_info !== undefined ? { price_info: data.price_info } : {}),
+        ...(data.certificate_available !== undefined ? { certificate_available: data.certificate_available } : {}),
+        ...(data.course_type !== undefined ? { course_type: data.course_type } : {}),
+        ...(data.skills !== undefined ? { skills: data.skills as Prisma.InputJsonValue } : {}),
+        ...(data.related_careers !== undefined ? { related_careers: data.related_careers as Prisma.InputJsonValue } : {}),
+        last_verified_at: new Date(),
+      },
+      include: { course_providers: true },
+    });
+    fastCache.clear();
+    res.json(buildCourseOut(updated, new Set<string>()));
+  })
+);
+
+router.delete(
+  "/courses/:courseId",
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.courses.findUnique({
+      where: { id: req.params.courseId },
+    });
+    if (!existing) throw new HttpError(404, "Course not found.");
+    await prisma.courses.delete({ where: { id: existing.id } });
+    fastCache.clear();
+    res.json({ status: "success", message: `Course '${existing.title}' deleted.` });
+  })
+);
+
+router.get(
+  "/weights",
+  asyncHandler(async (_req, res) => {
+    const rows = await prisma.guidance_scoring_weights.findMany({
+      orderBy: { group_key: "asc" },
+    });
+    res.json(rows);
+  })
+);
+
+router.put(
+  "/weights/:groupKey",
+  asyncHandler(async (req, res) => {
+    const groupKey = req.params.groupKey;
+    if (!["school", "engineering", "default"].includes(groupKey)) {
+      throw new HttpError(400, "groupKey must be school, engineering, or default.");
+    }
+    const data = parseBody(ScoringWeightsUpdateSchema, req.body);
+    const total = data.riasec_weight + data.aptitude_weight + data.skill_weight;
+    if (total <= 0) {
+      throw new HttpError(400, "Weights must sum to a positive value.");
+    }
+    const updated = await prisma.guidance_scoring_weights.upsert({
+      where: { group_key: groupKey },
+      update: {
+        riasec_weight: data.riasec_weight,
+        aptitude_weight: data.aptitude_weight,
+        skill_weight: data.skill_weight,
+      },
+      create: {
+        group_key: groupKey,
+        riasec_weight: data.riasec_weight,
+        aptitude_weight: data.aptitude_weight,
+        skill_weight: data.skill_weight,
+      },
+    });
+    fastCache.clear();
+    res.json(updated);
   })
 );
 

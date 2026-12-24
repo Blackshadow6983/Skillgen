@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { TrendingUp, Flame, Award, CheckCircle2, ShieldCheck, Star, Users, Rocket, Compass, BookOpen, Lock } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -10,10 +21,17 @@ import { api } from '../services/api';
 export const ProgressView: React.FC = () => {
   const { user, isAuthenticated, openAuthModal } = useAuth();
   const [learningDash, setLearningDash] = useState<any | null>(null);
+  const [historyData, setHistoryData] = useState<{ assessments: any[]; quiz_attempts: any[] }>({
+    assessments: [],
+    quiz_attempts: [],
+  });
+  const [savedCourses, setSavedCourses] = useState<any[]>([]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
     api.getMyLearningDashboard().then(setLearningDash).catch(() => {});
+    api.getCareerAssessmentHistory().then(setHistoryData).catch(() => {});
+    api.getSavedCourses().then(setSavedCourses).catch(() => {});
   }, [isAuthenticated]);
 
   if (!isAuthenticated) {
@@ -179,6 +197,123 @@ export const ProgressView: React.FC = () => {
               <Badge variant="emerald" className="shrink-0">{rule.pts}</Badge>
             </Card>
           ))}
+        </div>
+      </div>
+
+      {/* RIASEC Profile & Assessment Score Progression Over Time */}
+      <div className="space-y-6 pt-4 border-t border-[#E2E0D9]">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-bold text-[#252525]">Score Progression Over Time</h4>
+                <p className="text-xs text-[#686761]">Tracks top career match, aptitude, and timed skill quiz scores across retakes</p>
+              </div>
+              <Badge variant="outline">{historyData.assessments.length} Assessments</Badge>
+            </div>
+            {historyData.assessments.length > 0 ? (
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={historyData.assessments.map((a, idx) => ({
+                      attempt: `#${idx + 1}`,
+                      date: new Date(a.completed_at).toLocaleDateString(),
+                      topMatch: Number(a.top_recommendations?.[0]?.match_percentage ?? 0),
+                      skillOrAptitude: Number(a.skill_quiz_score ?? a.aptitude_score ?? 0),
+                    }))}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E0D9" />
+                    <XAxis dataKey="attempt" tick={{ fontSize: 11, fill: '#686761' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#686761' }} />
+                    <Tooltip />
+                    <Area type="monotone" dataKey="topMatch" name="Top Career Match %" stroke="#252525" fill="#EEECE6" strokeWidth={2} />
+                    <Area type="monotone" dataKey="skillOrAptitude" name="Aptitude / Skill %" stroke="#686761" fill="#F5F4F0" strokeWidth={2} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <p className="text-xs text-[#92918A] py-8 text-center">
+                Complete your first Career &amp; RIASEC Assessment to track score changes across retakes.
+              </p>
+            )}
+          </Card>
+
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-bold text-[#252525]">Latest Holland RIASEC Profile</h4>
+                <p className="text-xs text-[#686761]">Realistic, Investigative, Artistic, Social, Enterprising &amp; Conventional breakdown</p>
+              </div>
+            </div>
+            {historyData.assessments.length > 0 && historyData.assessments[historyData.assessments.length - 1]?.riasec_scores ? (
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={Object.entries(
+                      historyData.assessments[historyData.assessments.length - 1].riasec_scores
+                    ).map(([dim, val]) => ({ dimension: dim, score: Number(val) }))}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E0D9" />
+                    <XAxis dataKey="dimension" tick={{ fontSize: 10, fill: '#686761' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#686761' }} />
+                    <Tooltip />
+                    <Bar dataKey="score" name="RIASEC %" fill="#252525" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <p className="text-xs text-[#92918A] py-8 text-center">
+                No RIASEC profile recorded yet. Take an assessment in Career Guidance to generate your profile.
+              </p>
+            )}
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="p-5 space-y-3">
+            <h4 className="text-sm font-bold text-[#252525]">Timed Skill &amp; Aptitude Quiz History ({historyData.quiz_attempts.length})</h4>
+            {historyData.quiz_attempts.length > 0 ? (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {historyData.quiz_attempts.slice().reverse().map((qa: any) => (
+                  <div key={qa.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-semibold text-[#252525] capitalize">{String(qa.track).replace(/_/g, ' ')}</div>
+                      <div className="text-[11px] text-[#686761]">
+                        {qa.correct_count}/{qa.total_questions} correct • {new Date(qa.created_at).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {qa.placed_level && <Badge variant="outline">{qa.placed_level}</Badge>}
+                      <Badge variant="solid">{qa.score_percentage}%</Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#92918A]">No timed aptitude or engineering skill quizzes completed yet.</p>
+            )}
+          </Card>
+
+          <Card className="p-5 space-y-3">
+            <h4 className="text-sm font-bold text-[#252525]">Curated Course Completion Tracker ({savedCourses.length})</h4>
+            {savedCourses.length > 0 ? (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {savedCourses.map((c: any) => (
+                  <div key={c.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] flex items-center justify-between text-xs">
+                    <div className="truncate pr-2">
+                      <div className="font-semibold text-[#252525] truncate">{c.title}</div>
+                      <div className="text-[11px] text-[#686761]">{c.provider?.name} • {c.difficulty}</div>
+                    </div>
+                    <Badge variant={c.user_status === 'completed' ? 'solid' : 'outline'}>
+                      {c.user_status === 'completed' ? 'Completed' : c.user_status === 'started' ? 'Started' : 'Saved'}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#92918A]">Save or start curated courses in Certified Courses to track completion here.</p>
+            )}
+          </Card>
         </div>
       </div>
 

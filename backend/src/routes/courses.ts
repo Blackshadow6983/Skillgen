@@ -5,13 +5,41 @@ import { fastCache } from "../utils/cache.js";
 import { prisma } from "../config/db.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { parseBody } from "../middleware/validate.js";
-import { buildCourseOut } from "../serializers/index.js";
+import { buildCourseOut, type SavedCourseStatusInfo } from "../serializers/index.js";
 
 const router = Router();
 
 const SaveCourseSchema = z.object({
   course_id: z.string(),
 });
+
+const CourseStatusSchema = z.object({
+  course_id: z.string(),
+  status: z.enum(["saved", "started", "completed"]),
+});
+
+async function getSavedCourseStatusMap(
+  userId: string
+): Promise<Map<string, SavedCourseStatusInfo>> {
+  const rows = await prisma.user_saved_courses.findMany({
+    where: { user_id: userId },
+    select: {
+      course_id: true,
+      status: true,
+      started_at: true,
+      completed_at: true,
+    },
+  });
+  const map = new Map<string, SavedCourseStatusInfo>();
+  for (const r of rows) {
+    map.set(r.course_id, {
+      status: r.status || "saved",
+      started_at: r.started_at ?? null,
+      completed_at: r.completed_at ?? null,
+    });
+  }
+  return map;
+}
 
 router.get(
   "/providers",
@@ -77,16 +105,12 @@ router.get(
       );
     }
 
-    const savedIds = new Set<string>();
+    let savedStatusMap = new Map<string, SavedCourseStatusInfo>();
     if (req.user) {
-      const savedRows = await prisma.user_saved_courses.findMany({
-        where: { user_id: req.user.id },
-        select: { course_id: true },
-      });
-      for (const r of savedRows) savedIds.add(r.course_id);
+      savedStatusMap = await getSavedCourseStatusMap(req.user.id);
     }
 
-    res.json(courses.map((c) => buildCourseOut(c, savedIds)));
+    res.json(courses.map((c) => buildCourseOut(c, savedStatusMap)));
   })
 );
 
@@ -101,14 +125,65 @@ router.post(
 
     if (existing) {
       await prisma.user_saved_courses.delete({ where: { id: existing.id } });
-      res.json({ saved: false, message: "Course removed from saved courses" });
+      res.json({ saved: false, status: null, message: "Course removed from saved courses" });
       return;
     }
 
     await prisma.user_saved_courses.create({
-      data: { user_id: req.user!.id, course_id: data.course_id },
+      data: {
+        user_id: req.user!.id,
+        course_id: data.course_id,
+        status: "saved",
+      },
     });
-    res.json({ saved: true, message: "Course saved successfully" });
+    res.json({ saved: true, status: "saved", message: "Course saved successfully" });
+  })
+);
+
+router.post(
+  "/status",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const data = parseBody(CourseStatusSchema, req.body);
+    const existing = await prisma.user_saved_courses.findFirst({
+      where: { user_id: req.user!.id, course_id: data.course_id },
+    });
+
+    const now = new Date();
+    const startedAt =
+      data.status === "started" || data.status === "completed"
+        ? existing?.started_at ?? now
+        : null;
+    const completedAt = data.status === "completed" ? now : null;
+
+    if (existing) {
+      await prisma.user_saved_courses.update({
+        where: { id: existing.id },
+        data: {
+          status: data.status,
+          started_at: startedAt,
+          completed_at: completedAt,
+        },
+      });
+    } else {
+      await prisma.user_saved_courses.create({
+        data: {
+          user_id: req.user!.id,
+          course_id: data.course_id,
+          status: data.status,
+          started_at: startedAt,
+          completed_at: completedAt,
+        },
+      });
+    }
+
+    res.json({
+      saved: true,
+      course_id: data.course_id,
+      status: data.status,
+      started_at: startedAt,
+      completed_at: completedAt,
+    });
   })
 );
 
@@ -120,8 +195,15 @@ router.get(
       where: { user_id: req.user!.id },
       include: { courses: { include: { course_providers: true } } },
     });
-    const savedIds = new Set(savedRows.map((r) => r.course_id));
-    res.json(savedRows.map((r) => buildCourseOut(r.courses, savedIds)));
+    const statusMap = new Map<string, SavedCourseStatusInfo>();
+    for (const r of savedRows) {
+      statusMap.set(r.course_id, {
+        status: r.status || "saved",
+        started_at: r.started_at ?? null,
+        completed_at: r.completed_at ?? null,
+      });
+    }
+    res.json(savedRows.map((r) => buildCourseOut(r.courses, statusMap)));
   })
 );
 
@@ -129,12 +211,23 @@ router.get(
   "/recommendations",
   requireAuth,
   asyncHandler(async (req, res) => {
-    const topRec = await prisma.career_recommendations.findFirst({
-      where: { user_id: req.user!.id },
-      orderBy: { match_percentage: "desc" },
-      include: { careers: true },
-    });
+    const [topRec, latestAssessment] = await Promise.all([
+      prisma.career_recommendations.findFirst({
+        where: { user_id: req.user!.id },
+        orderBy: { match_percentage: "desc" },
+        include: { careers: true },
+      }),
+      prisma.career_assessments.findFirst({
+        where: { user_id: req.user!.id },
+        orderBy: { completed_at: "desc" },
+      }),
+    ]);
     const targetTitle = (topRec?.careers?.title || "Cloud Engineer").toLowerCase();
+    const preferredLevel = (
+      (req.query.level as string) ||
+      latestAssessment?.skill_level ||
+      ""
+    ).toLowerCase();
 
     const courses = await prisma.courses.findMany({
       include: { course_providers: true },
@@ -146,15 +239,22 @@ router.get(
           rc.toLowerCase().includes(targetTitle)
         )
     );
+    if (preferredLevel) {
+      const levelMatched = matched.filter(
+        (c) => (c.difficulty || "").toLowerCase() === preferredLevel
+      );
+      if (levelMatched.length > 0) {
+        const rest = matched.filter(
+          (c) => (c.difficulty || "").toLowerCase() !== preferredLevel
+        );
+        matched = [...levelMatched, ...rest];
+      }
+    }
     if (matched.length === 0) matched = courses.slice(0, 6);
 
-    const savedRows = await prisma.user_saved_courses.findMany({
-      where: { user_id: req.user!.id },
-      select: { course_id: true },
-    });
-    const savedIds = new Set(savedRows.map((r) => r.course_id));
+    const statusMap = await getSavedCourseStatusMap(req.user!.id);
 
-    res.json(matched.slice(0, 8).map((c) => buildCourseOut(c, savedIds)));
+    res.json(matched.slice(0, 8).map((c) => buildCourseOut(c, statusMap)));
   })
 );
 

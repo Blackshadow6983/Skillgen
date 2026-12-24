@@ -244,11 +244,52 @@ class ApiClient {
     return this.request<any[]>('/careers/questions/assessment', {}, 300);
   }
 
-  submitAssessment(responses: Record<string, any>) {
-    return this.request<any[]>('/careers/assessment/submit', {
+  getScoringWeights() {
+    return this.request<any>('/careers/scoring-weights', {}, 120);
+  }
+
+  getGuidanceQuizzes(track?: string) {
+    const q = track ? `?track=${encodeURIComponent(track)}` : '';
+    return this.request<any>(`/careers/guidance-quizzes${q}`);
+  }
+
+  submitGuidanceQuiz(payload: {
+    student_group: 'after_10th' | 'after_12th' | 'engineering';
+    track: string;
+    answers: Record<string, number>;
+    time_taken_seconds: number;
+  }) {
+    return this.request<any>('/careers/guidance-quizzes/submit', {
       method: 'POST',
-      body: JSON.stringify({ responses }),
+      body: JSON.stringify(payload),
     });
+  }
+
+  submitAssessment(
+    responsesOrPayload: Record<string, any>,
+    options: {
+      student_group?: 'after_10th' | 'after_12th' | 'engineering' | null;
+      stream_or_branch?: string | null;
+      year_of_study?: string | null;
+      aptitude_score?: number | null;
+      skill_track?: string | null;
+      skill_quiz_score?: number | null;
+      skill_level?: 'Beginner' | 'Intermediate' | null;
+    } = {}
+  ) {
+    const body =
+      responsesOrPayload && typeof responsesOrPayload.responses === 'object' && Object.keys(options).length === 0
+        ? responsesOrPayload
+        : { responses: responsesOrPayload, ...options };
+    return this.request<any>('/careers/assessment/submit', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  getCareerAssessmentHistory() {
+    if (!this.token) return Promise.resolve({ assessments: [], quiz_attempts: [] });
+    return this.request<any>('/careers/history/me');
   }
 
   getMyCareerRecommendations() {
@@ -303,6 +344,13 @@ class ApiClient {
     return this.request<any>('/courses/save', {
       method: 'POST',
       body: JSON.stringify({ course_id: courseId }),
+    });
+  }
+
+  updateCourseStatus(courseId: string, status: 'saved' | 'started' | 'completed') {
+    return this.request<any>('/courses/status', {
+      method: 'POST',
+      body: JSON.stringify({ course_id: courseId, status }),
     });
   }
 
@@ -515,7 +563,87 @@ class ApiClient {
     });
   }
 
-  // --- Admin Careers & Categories ---
+  // --- Admin Careers, Questions, Courses & Weights ---
+  adminListQuestions() {
+    return this.request<any[]>('/admin/questions');
+  }
+
+  adminCreateQuestion(payload: any) {
+    return this.request<any>('/admin/questions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  adminUpdateQuestion(id: string, payload: any) {
+    return this.request<any>(`/admin/questions/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  adminDeleteQuestion(id: string) {
+    return this.request<any>(`/admin/questions/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  adminListGuidanceQuestions(track?: string) {
+    const q = track ? `?track=${encodeURIComponent(track)}` : '';
+    return this.request<any[]>(`/admin/guidance-questions${q}`);
+  }
+
+  adminCreateGuidanceQuestion(payload: any) {
+    return this.request<any>('/admin/guidance-questions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  adminDeleteGuidanceQuestion(id: string) {
+    return this.request<any>(`/admin/guidance-questions/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  adminListCourses() {
+    return this.request<any[]>('/admin/courses');
+  }
+
+  adminCreateCourse(payload: any) {
+    return this.request<any>('/admin/courses', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  adminUpdateCourse(id: string, payload: any) {
+    return this.request<any>(`/admin/courses/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  adminDeleteCourse(id: string) {
+    return this.request<any>(`/admin/courses/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  adminListWeights() {
+    return this.request<any[]>('/admin/weights');
+  }
+
+  adminUpdateWeights(
+    groupKey: 'school' | 'engineering' | 'default',
+    payload: { riasec_weight: number; aptitude_weight: number; skill_weight: number }
+  ) {
+    return this.request<any>(`/admin/weights/${groupKey}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
   adminListCareers(params: { search?: string; category_id?: string; sector?: string } = {}) {
     const q = new URLSearchParams();
     if (params.search) q.append('search', params.search);

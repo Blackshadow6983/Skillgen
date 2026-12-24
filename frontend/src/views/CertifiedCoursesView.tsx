@@ -79,11 +79,34 @@ export const CertifiedCoursesView: React.FC = () => {
     try {
       const res = await api.toggleSaveCourse(courseId);
       setCourses((prev) =>
-        prev.map((c) => (c.id === courseId ? { ...c, is_saved: res.saved } : c))
+        prev.map((c) =>
+          c.id === courseId
+            ? { ...c, is_saved: res.saved, user_status: res.saved ? c.user_status || 'saved' : null }
+            : c
+        )
       );
       success(res.saved ? 'Course Saved' : 'Removed from Saved', res.message);
     } catch (err: any) {
       warning('Save Error', err.message);
+    }
+  };
+
+  const handleSetCourseStatus = async (courseId: string, status: 'started' | 'completed') => {
+    try {
+      const res = await api.updateCourseStatus(courseId, status);
+      setCourses((prev) =>
+        prev.map((c) =>
+          c.id === courseId
+            ? { ...c, is_saved: true, user_status: res.status, started_at: res.started_at, completed_at: res.completed_at }
+            : c
+        )
+      );
+      success(
+        status === 'completed' ? 'Course Marked Completed' : 'Course Marked Started',
+        'Your curated course progress has been updated.'
+      );
+    } catch (err: any) {
+      warning('Progress Update Failed', err.message);
     }
   };
 
@@ -262,8 +285,8 @@ export const CertifiedCoursesView: React.FC = () => {
                   ))}
                 </div>
 
-                {/* Duration and Pricing */}
-                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-3 border-t border-dark-border mb-4">
+                {/* Duration, Pricing & Last Verified Date */}
+                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-3 border-t border-dark-border mb-2">
                   <span className="flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                     {course.duration}
@@ -271,6 +294,49 @@ export const CertifiedCoursesView: React.FC = () => {
                   <span className={course.is_free ? 'text-[#252525] font-semibold' : 'text-[var(--text-secondary)]'}>
                     {course.price_info}
                   </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-[#686761] mb-3">
+                  <span>
+                    Verified:{' '}
+                    {course.last_verified_at
+                      ? new Date(course.last_verified_at).toLocaleDateString()
+                      : 'Verified'}
+                  </span>
+                  {course.user_status && (
+                    <Badge variant={course.user_status === 'completed' ? 'solid' : 'outline'}>
+                      {course.user_status === 'completed'
+                        ? 'Completed'
+                        : course.user_status === 'started'
+                        ? 'Started'
+                        : 'Saved'}
+                    </Badge>
+                  )}
+                </div>
+
+                {/* Progress Status Controls */}
+                <div className="flex items-center gap-1.5 mb-3">
+                  <button
+                    type="button"
+                    onClick={() => handleSetCourseStatus(course.id, 'started')}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all ${
+                      course.user_status === 'started'
+                        ? 'bg-[#252525] text-white border-[#252525]'
+                        : 'bg-[#FAF9F6] text-[#686761] border-[#E2E0D9] hover:text-[#252525]'
+                    }`}
+                  >
+                    Mark Started
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSetCourseStatus(course.id, 'completed')}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all ${
+                      course.user_status === 'completed'
+                        ? 'bg-[#252525] text-white border-[#252525]'
+                        : 'bg-[#FAF9F6] text-[#686761] border-[#E2E0D9] hover:text-[#252525]'
+                    }`}
+                  >
+                    Mark Completed
+                  </button>
                 </div>
               </div>
 
@@ -335,6 +401,14 @@ export const CertifiedCoursesView: React.FC = () => {
                 <span className="text-[var(--text-muted)] block text-[10px] uppercase font-semibold">Certificate</span>
                 <span className="font-bold text-[#252525]">
                   {selectedCourse.certificate_available ? 'Verified Certificate' : 'Audit Only'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--text-muted)] block text-[10px] uppercase font-semibold">Last Verified</span>
+                <span className="font-bold text-[#252525]">
+                  {selectedCourse.last_verified_at
+                    ? new Date(selectedCourse.last_verified_at).toLocaleDateString()
+                    : 'Verified'}
                 </span>
               </div>
             </div>

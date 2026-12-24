@@ -37,6 +37,10 @@ import subjectsRouter from "./routes/subjects.js";
 export function createApp() {
   const app = express();
 
+  if (settings.APP_ENV.toLowerCase() === "production") {
+    app.set("trust proxy", 1);
+  }
+
   app.use(
     helmet({
       frameguard: { action: "deny" },
@@ -95,9 +99,19 @@ export function createApp() {
   app.use(`${prefix}/platform`, platformRouter);
   app.use(`${prefix}/cc`, ccRouter);
 
-  app.get("/health", (_req, res) => {
-    res.json({
-      status: "healthy",
+  app.get("/health", async (_req, res) => {
+    let dbConnected = true;
+    try {
+      if (typeof prisma.$queryRaw === "function") {
+        await prisma.$queryRaw`SELECT 1`;
+      }
+    } catch {
+      dbConnected = false;
+    }
+
+    res.status(dbConnected ? 200 : 503).json({
+      status: dbConnected ? "healthy" : "degraded",
+      database: dbConnected ? "connected" : "unreachable",
       service: "SkillGen API",
       version: "1.0.0",
       runtime: "node-express",

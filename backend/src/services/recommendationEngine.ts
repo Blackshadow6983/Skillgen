@@ -14,6 +14,195 @@ import type {
 import { fastCache } from "../utils/cache.js";
 import { prisma } from "../config/db.js";
 
+export type RiasecKey =
+  | "Realistic"
+  | "Investigative"
+  | "Artistic"
+  | "Social"
+  | "Enterprising"
+  | "Conventional";
+
+export const RIASEC_KEYS: RiasecKey[] = [
+  "Realistic",
+  "Investigative",
+  "Artistic",
+  "Social",
+  "Enterprising",
+  "Conventional",
+];
+
+export type StudentGroup = "after_10th" | "after_12th" | "engineering";
+
+export interface ScoringWeightsConfig {
+  group_key: string;
+  riasec_weight: number;
+  aptitude_weight: number;
+  skill_weight: number;
+}
+
+const DEFAULT_WEIGHTS: Record<string, ScoringWeightsConfig> = {
+  school: {
+    group_key: "school",
+    riasec_weight: 0.6,
+    aptitude_weight: 0.4,
+    skill_weight: 0.0,
+  },
+  engineering: {
+    group_key: "engineering",
+    riasec_weight: 0.55,
+    aptitude_weight: 0.0,
+    skill_weight: 0.45,
+  },
+  default: {
+    group_key: "default",
+    riasec_weight: 1.0,
+    aptitude_weight: 0.0,
+    skill_weight: 0.0,
+  },
+};
+
+export async function getScoringWeightsCached(
+  studentGroup?: string | null
+): Promise<ScoringWeightsConfig> {
+  const key =
+    studentGroup === "after_10th" || studentGroup === "after_12th"
+      ? "school"
+      : studentGroup === "engineering"
+      ? "engineering"
+      : "default";
+
+  const cacheKey = `engine:weights:${key}`;
+  const cached = fastCache.get<ScoringWeightsConfig>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    if (prisma.guidance_scoring_weights) {
+      const row = await prisma.guidance_scoring_weights.findUnique({
+        where: { group_key: key },
+      });
+      if (row) {
+        const res: ScoringWeightsConfig = {
+          group_key: row.group_key,
+          riasec_weight: Number(row.riasec_weight),
+          aptitude_weight: Number(row.aptitude_weight),
+          skill_weight: Number(row.skill_weight),
+        };
+        fastCache.set(cacheKey, res, 120);
+        return res;
+      }
+    }
+  } catch {
+    // fallback safely when table/mock unavailable
+  }
+
+  return DEFAULT_WEIGHTS[key] || DEFAULT_WEIGHTS.default;
+}
+
+export function computeQuizPlacementLevel(
+  scorePercentage: number
+): "Beginner" | "Intermediate" {
+  return scorePercentage >= 70 ? "Intermediate" : "Beginner";
+}
+
+function traitsToRiasecVector(traits: Record<string, number>): Record<RiasecKey, number> {
+  return {
+    Realistic: Number(traits.technical || 0),
+    Investigative: Number(traits.analytical || 0) * 0.65 + Number(traits.research || 0) * 0.75,
+    Artistic: Number(traits.creative || 0),
+    Social: Number(traits.interpersonal || 0),
+    Enterprising: Number(traits.leadership || 0) * 0.65 + Number(traits.entrepreneurial || 0) * 0.75,
+    Conventional: Number(traits.analytical || 0) * 0.45 + Number(traits.leadership || 0) * 0.25,
+  };
+}
+
+export function computeRiasecScores(
+  questions: assessment_questions[],
+  responses: Record<string, unknown>
+): Record<RiasecKey, number> {
+  const qMap = new Map(questions.map((q) => [q.id, q]));
+  const raw: Record<RiasecKey, number> = {
+    Realistic: 0,
+    Investigative: 0,
+    Artistic: 0,
+    Social: 0,
+    Enterprising: 0,
+    Conventional: 0,
+  };
+  const maxRaw: Record<RiasecKey, number> = {
+    Realistic: 0.2,
+    Investigative: 0.2,
+    Artistic: 0.2,
+    Social: 0.2,
+    Enterprising: 0.2,
+    Conventional: 0.2,
+  };
+
+  for (const [qId, answerVal] of Object.entries(responses)) {
+    const question = qMap.get(qId);
+    const options = Array.isArray(question?.options)
+      ? (question.options as Array<{
+          id?: string;
+          text?: string;
+          traits?: Record<string, number>;
+          riasec?: Partial<Record<RiasecKey, number>>;
+        }>)
+      : [];
+    if (!question || options.length === 0) continue;
+
+    let chosenOption: (typeof options)[number] | undefined;
+    if (
+      typeof answerVal === "number" &&
+      answerVal >= 0 &&
+      answerVal < options.length
+    ) {
+      chosenOption = options[answerVal];
+    } else if (typeof answerVal === "string") {
+      chosenOption = options.find(
+        (opt) => opt.text === answerVal || opt.id === answerVal
+      );
+    }
+    if (!chosenOption) continue;
+
+    const qWeight = Number(question.weight ?? 1.0);
+    const optionVec = chosenOption.riasec
+      ? {
+          Realistic: Number(chosenOption.riasec.Realistic || 0),
+          Investigative: Number(chosenOption.riasec.Investigative || 0),
+          Artistic: Number(chosenOption.riasec.Artistic || 0),
+          Social: Number(chosenOption.riasec.Social || 0),
+          Enterprising: Number(chosenOption.riasec.Enterprising || 0),
+          Conventional: Number(chosenOption.riasec.Conventional || 0),
+        }
+      : traitsToRiasecVector(chosenOption.traits || {});
+
+    const dim = question.riasec_dimension as RiasecKey | null | undefined;
+    if (dim && RIASEC_KEYS.includes(dim)) {
+      optionVec[dim] = Math.max(optionVec[dim], 0.55);
+    }
+
+    for (const k of RIASEC_KEYS) {
+      if (optionVec[k] > 0) {
+        raw[k] += optionVec[k] * qWeight;
+        maxRaw[k] += Math.max(1.0, optionVec[k]) * qWeight;
+      }
+    }
+  }
+
+  const normalized: Record<RiasecKey, number> = {
+    Realistic: 0,
+    Investigative: 0,
+    Artistic: 0,
+    Social: 0,
+    Enterprising: 0,
+    Conventional: 0,
+  };
+  for (const k of RIASEC_KEYS) {
+    const pct = (raw[k] / Math.max(maxRaw[k], 0.5)) * 100;
+    normalized[k] = Math.round(Math.min(100, Math.max(15, pct)) * 10) / 10;
+  }
+  return normalized;
+}
+
 export type CareerEager = careers & {
   career_categories: career_categories | null;
   career_skills: career_skills[];
@@ -99,6 +288,7 @@ const CATEGORY_TRAIT_ARCHETYPES: Record<string, Record<string, number>> = {
   "Government & Public Sector": { analytical: 0.3, technical: 0.3, interpersonal: 0.2, leadership: 0.2 },
   "Education & Research": { research: 0.4, interpersonal: 0.3, analytical: 0.2, creative: 0.1 },
   "Creative & Media": { creative: 0.45, technical: 0.25, entrepreneurial: 0.15, interpersonal: 0.15 },
+  Agriculture: { research: 0.35, technical: 0.35, analytical: 0.2, interpersonal: 0.1 },
 };
 
 const CAREER_SPECIFIC_TRAITS: Record<string, Record<string, number>> = {
@@ -168,12 +358,27 @@ function cap(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
+export interface AssessmentEngineOptions {
+  studentGroup?: string | null;
+  streamOrBranch?: string | null;
+  yearOfStudy?: string | null;
+  aptitudeScore?: number | null;
+  skillTrack?: string | null;
+  skillQuizScore?: number | null;
+  skillLevel?: string | null;
+}
+
 export async function calculateAssessmentRecommendations(
   userId: string,
-  responses: Record<string, unknown>
+  responses: Record<string, unknown>,
+  options: AssessmentEngineOptions = {}
 ) {
-  const questions = await getAssessmentQuestionsCached();
+  const [questions, weightsUsed] = await Promise.all([
+    getAssessmentQuestionsCached(),
+    getScoringWeightsCached(options.studentGroup),
+  ]);
   const qMap = new Map(questions.map((q) => [q.id, q]));
+  const riasecScores = computeRiasecScores(questions, responses);
 
   const traitScores: Record<string, number> = {
     technical: 0,
@@ -238,7 +443,7 @@ export async function calculateAssessmentRecommendations(
   }
 
   let highInterestSubjectNames: string[] = [];
-  if (userId && !userId.startsWith("guest-")) {
+  if (userId && userId !== "guest" && !userId.startsWith("guest-")) {
     const interests = await prisma.user_subject_interests.findMany({
       where: { user_id: userId, interest_rating: { gte: 4 } },
       include: { academic_subjects: true },
@@ -292,9 +497,47 @@ export async function calculateAssessmentRecommendations(
       }
     }
 
-    const rawPct =
+    const interestScorePct =
       (traitScore + sectorBoost + Math.min(0.08, subjectBoost)) * 100.0;
-    const matchPct = Math.round(Math.min(98.5, Math.max(65.0, rawPct)) * 10) / 10;
+
+    const hasAptitude =
+      (options.studentGroup === "after_10th" ||
+        options.studentGroup === "after_12th") &&
+      typeof options.aptitudeScore === "number";
+
+    const matchesQuizTrack =
+      Boolean(c.has_skill_quiz) &&
+      typeof options.skillQuizScore === "number" &&
+      (!options.skillTrack || !c.skill_track || options.skillTrack === c.skill_track);
+
+    let combinedPct = interestScorePct;
+    let scoringBasis: "interest+skill" | "interest+aptitude" | "interest-based" =
+      "interest-based";
+
+    if (options.studentGroup === "engineering" && matchesQuizTrack) {
+      const rw = weightsUsed.riasec_weight;
+      const sw = weightsUsed.skill_weight;
+      const denom = rw + sw > 0 ? rw + sw : 1;
+      combinedPct =
+        (interestScorePct * rw + Number(options.skillQuizScore) * sw) / denom;
+      scoringBasis = "interest+skill";
+    } else if (hasAptitude) {
+      const rw = weightsUsed.riasec_weight;
+      const aw = weightsUsed.aptitude_weight;
+      const denom = rw + aw > 0 ? rw + aw : 1;
+      combinedPct =
+        (interestScorePct * rw + Number(options.aptitudeScore) * aw) / denom;
+      scoringBasis = "interest+aptitude";
+    }
+
+    const matchPct =
+      Math.round(Math.min(98.5, Math.max(55.0, combinedPct)) * 10) / 10;
+
+    const isInterestBased = !c.has_skill_quiz || scoringBasis !== "interest+skill";
+    const recommendedCourseLevel =
+      c.has_skill_quiz && typeof options.skillQuizScore === "number"
+        ? computeQuizPlacementLevel(options.skillQuizScore)
+        : options.skillLevel || null;
 
     const sortedTraits = Object.entries(profile).sort((a, b) => b[1] - a[1]);
     const topTraitNames = sortedTraits.slice(0, 2).map(([t]) => cap(t));
@@ -307,10 +550,20 @@ export async function calculateAssessmentRecommendations(
     const skillsToDevelop =
       allSkills.length > 2 ? allSkills.slice(2, 6) : allSkills;
 
-    const whyMatched =
-      `Strong natural alignment with your ${topTraitNames[0]} and ${topTraitNames[1] || topTraitNames[0]} aptitude patterns. ` +
-      `Your responses demonstrate the problem-solving and work-style characteristics typical of successful ${c.title}s. ` +
-      `Matches ${c.demand_level.toLowerCase()} market demand in the ${c.sector.toLowerCase()} sector.`;
+    const topRiasec = Object.entries(riasecScores)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2)
+      .map(([dim, val]) => `${dim} (${val}%)`)
+      .join(" & ");
+
+    const basisExplain =
+      scoringBasis === "interest+skill"
+        ? `Combined ${Math.round(weightsUsed.riasec_weight * 100)}% RIASEC interest (${topRiasec}) + ${Math.round(weightsUsed.skill_weight * 100)}% skill quiz (${Math.round(Number(options.skillQuizScore))}%, placed at ${recommendedCourseLevel} level).`
+        : scoringBasis === "interest+aptitude"
+        ? `Combined ${Math.round(weightsUsed.riasec_weight * 100)}% RIASEC interest (${topRiasec}) + ${Math.round(weightsUsed.aptitude_weight * 100)}% aptitude check (${Math.round(Number(options.aptitudeScore))}%).`
+        : `Interest-based ranking from your Holland RIASEC profile (${topRiasec}) and ${topTraitNames[0]}/${topTraitNames[1] || topTraitNames[0]} alignment (no field skill quiz).`;
+
+    const whyMatched = `${basisExplain} Aligns with ${c.demand_level.toLowerCase()} market demand in the ${c.sector.toLowerCase()} sector.`;
 
     const matchingTraitLabels = sortedTraits
       .slice(0, 3)
@@ -329,11 +582,20 @@ export async function calculateAssessmentRecommendations(
           ? matchedUserSubs
           : c.career_subjects.slice(0, 3).map((s) => s.subject_name),
       roadmap: Array.isArray(c.roadmap) ? c.roadmap : [],
+      scoring_basis: scoringBasis,
+      is_interest_based: isInterestBased,
+      has_skill_quiz: Boolean(c.has_skill_quiz),
+      skill_track: c.skill_track ?? null,
+      recommended_course_level: recommendedCourseLevel,
     };
   });
 
   results.sort((a, b) => b.match_percentage - a.match_percentage);
-  return results;
+  return {
+    recommendations: results,
+    riasec_scores: riasecScores,
+    weights_used: weightsUsed,
+  };
 }
 
 export async function calculateSubjectRecommendations(

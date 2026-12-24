@@ -157,6 +157,9 @@ export function buildCareerOut(career: CareerWithRelations) {
     demand_level: career.demand_level || "High",
     is_government: career.is_government || false,
     official_website: career.official_website ?? null,
+    last_verified_at: career.last_verified_at ?? career.updated_at ?? null,
+    has_skill_quiz: Boolean(career.has_skill_quiz),
+    skill_track: career.skill_track ?? null,
     starting_salary: career.starting_salary || "₹5 - ₹10 LPA",
     experienced_salary: career.experienced_salary || "₹15 - ₹35 LPA",
     average_salary: career.average_salary || "₹8 - ₹18 LPA",
@@ -191,6 +194,7 @@ export function buildCareerOut(career: CareerWithRelations) {
       conducting_body: e.conducting_body ?? null,
       exam_level: e.exam_level,
       official_url: e.official_url ?? null,
+      last_verified_at: e.last_verified_at ?? null,
     })),
     qualifications: quals.map((q) => ({
       id: q.id,
@@ -218,10 +222,25 @@ export function buildCareerOut(career: CareerWithRelations) {
   };
 }
 
+export interface SavedCourseStatusInfo {
+  status: string;
+  started_at: Date | null;
+  completed_at: Date | null;
+}
+
 export function buildCourseOut(
   course: courses & { course_providers: course_providers },
-  savedIds: Set<string>
+  savedIdsOrStatus: Set<string> | Map<string, SavedCourseStatusInfo>
 ) {
+  const statusInfo =
+    savedIdsOrStatus instanceof Map
+      ? savedIdsOrStatus.get(course.id)
+      : undefined;
+  const isSaved =
+    savedIdsOrStatus instanceof Map
+      ? savedIdsOrStatus.has(course.id)
+      : savedIdsOrStatus.has(course.id);
+
   return {
     id: course.id,
     title: course.title,
@@ -239,6 +258,7 @@ export function buildCourseOut(
       : [],
     rating: course.rating,
     enrollment_count: course.enrollment_count,
+    last_verified_at: course.last_verified_at ?? course.created_at ?? null,
     provider: {
       id: course.course_providers.id,
       name: course.course_providers.name,
@@ -247,7 +267,10 @@ export function buildCourseOut(
       website_url: course.course_providers.website_url,
       description: course.course_providers.description ?? null,
     },
-    is_saved: savedIds.has(course.id),
+    is_saved: isSaved,
+    user_status: statusInfo?.status ?? (isSaved ? "saved" : null),
+    started_at: statusInfo?.started_at ?? null,
+    completed_at: statusInfo?.completed_at ?? null,
   };
 }
 

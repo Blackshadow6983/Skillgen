@@ -38,7 +38,7 @@ export const AdminView: React.FC = () => {
   const { user } = useAuth();
   const { success, warning } = useToast();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'careers' | 'users' | 'mentors' | 'moderation'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'careers' | 'users' | 'mentors' | 'moderation' | 'synopsis'>('overview');
   const [analytics, setAnalytics] = useState<any>(null);
   const [usersList, setUsersList] = useState<User[]>([]);
   const [mentorsList, setMentorsList] = useState<MentorProfile[]>([]);
@@ -48,6 +48,31 @@ export const AdminView: React.FC = () => {
   const [reportsList, setReportsList] = useState<any[]>([]);
   const [orgsList, setOrgsList] = useState<any[]>([]);
   const [instsList, setInstsList] = useState<any[]>([]);
+  const [assessmentQsList, setAssessmentQsList] = useState<any[]>([]);
+  const [guidanceQsList, setGuidanceQsList] = useState<any[]>([]);
+  const [curatedCoursesList, setCuratedCoursesList] = useState<any[]>([]);
+  const [courseProvidersList, setCourseProvidersList] = useState<any[]>([]);
+  const [weightsList, setWeightsList] = useState<any[]>([]);
+  const [newQuizQ, setNewQuizQ] = useState({
+    track: 'web_fullstack',
+    target_group: 'engineering',
+    difficulty: 'Beginner',
+    question_text: '',
+    optionsText: 'Option A | Option B | Option C | Option D',
+    correct_index: 0,
+    explanation: '',
+  });
+  const [newCourseForm, setNewCourseForm] = useState({
+    provider_id: '',
+    title: '',
+    description: '',
+    official_url: 'https://nptel.ac.in',
+    difficulty: 'Beginner',
+    duration: '8 Weeks',
+    is_free: true,
+    skills: '',
+    related_careers: '',
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
@@ -105,7 +130,7 @@ export const AdminView: React.FC = () => {
   const loadAdminData = async () => {
     setIsLoading(true);
     try {
-      const [analyticsData, uList, mList, cList, catList, crList, lcList, repList, oList, iList] = await Promise.all([
+      const [analyticsData, uList, mList, cList, catList, crList, lcList, repList, oList, iList, aqList, gqList, curList, provList, wList] = await Promise.all([
         api.getAdminAnalytics(),
         api.listAdminUsers(undefined, searchQuery || undefined),
         api.listMentors(),
@@ -116,6 +141,11 @@ export const AdminView: React.FC = () => {
         api.adminListReports().catch(() => []),
         api.adminListOrganizations().catch(() => []),
         api.adminListInstitutes().catch(() => []),
+        api.adminListQuestions().catch(() => []),
+        api.adminListGuidanceQuestions().catch(() => []),
+        api.adminListCourses().catch(() => []),
+        api.getCourseProviders().catch(() => []),
+        api.adminListWeights().catch(() => []),
       ]);
       setAnalytics(analyticsData);
       setUsersList(uList);
@@ -127,6 +157,14 @@ export const AdminView: React.FC = () => {
       setReportsList(repList);
       setOrgsList(oList);
       setInstsList(iList);
+      setAssessmentQsList(aqList);
+      setGuidanceQsList(gqList);
+      setCuratedCoursesList(curList);
+      setCourseProvidersList(provList);
+      setWeightsList(wList);
+      if (provList.length > 0) {
+        setNewCourseForm((prev) => (prev.provider_id ? prev : { ...prev, provider_id: provList[0].id }));
+      }
     } catch (err: any) {
       console.error('Failed to load admin data', err);
     } finally {
@@ -443,6 +481,18 @@ export const AdminView: React.FC = () => {
         >
           <ShieldCheck className="w-4 h-4" />
           <span>Moderation &amp; Verification</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('synopsis')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            activeTab === 'synopsis'
+              ? 'bg-[#252525] text-[#FFFFFF] shadow-md'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-dark-surface'
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>Questions, Courses &amp; Weights</span>
         </button>
       </div>
 
@@ -994,6 +1044,310 @@ export const AdminView: React.FC = () => {
               ))}
             </Card>
           )}
+        </div>
+      )}
+
+      {/* TAB 6: QUESTIONS, CURATED COURSES & SCORING WEIGHTS */}
+      {activeTab === 'synopsis' && (
+        <div className="space-y-6">
+          {/* Adjustable Scoring Weights */}
+          <Card className="p-5 space-y-4">
+            <h3 className="text-sm font-bold text-[#252525] uppercase tracking-wider">
+              Scoring &amp; Recommendation Weights
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {weightsList.map((w) => (
+                <div key={w.group_key} className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] space-y-2 text-xs">
+                  <div className="font-bold text-[#252525] uppercase">{w.group_key} Group</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="block">
+                      <span className="text-[10px] text-[#686761]">RIASEC</span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0"
+                        max="1"
+                        value={w.riasec_weight}
+                        onChange={(e) =>
+                          setWeightsList((prev) =>
+                            prev.map((item) =>
+                              item.group_key === w.group_key
+                                ? { ...item, riasec_weight: Number(e.target.value) }
+                                : item
+                            )
+                          )
+                        }
+                        className="w-full mt-1 px-2 py-1 rounded border border-[#E2E0D9] bg-white"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-[#686761]">Aptitude</span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0"
+                        max="1"
+                        value={w.aptitude_weight}
+                        onChange={(e) =>
+                          setWeightsList((prev) =>
+                            prev.map((item) =>
+                              item.group_key === w.group_key
+                                ? { ...item, aptitude_weight: Number(e.target.value) }
+                                : item
+                            )
+                          )
+                        }
+                        className="w-full mt-1 px-2 py-1 rounded border border-[#E2E0D9] bg-white"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-[#686761]">Skill Quiz</span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0"
+                        max="1"
+                        value={w.skill_weight}
+                        onChange={(e) =>
+                          setWeightsList((prev) =>
+                            prev.map((item) =>
+                              item.group_key === w.group_key
+                                ? { ...item, skill_weight: Number(e.target.value) }
+                                : item
+                            )
+                          )
+                        }
+                        className="w-full mt-1 px-2 py-1 rounded border border-[#E2E0D9] bg-white"
+                      />
+                    </label>
+                  </div>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={async () => {
+                      await api.adminUpdateWeights(w.group_key, {
+                        riasec_weight: w.riasec_weight,
+                        aptitude_weight: w.aptitude_weight,
+                        skill_weight: w.skill_weight,
+                      });
+                      success('Weights Saved', `Updated ${w.group_key} scoring weights.`);
+                      loadAdminData();
+                    }}
+                  >
+                    Save Weights
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {/* Curated External Courses CRUD */}
+          <Card className="p-5 space-y-4">
+            <h3 className="text-sm font-bold text-[#252525] uppercase tracking-wider">
+              Curated External Courses ({curatedCoursesList.length})
+            </h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await api.adminCreateCourse({
+                    provider_id: newCourseForm.provider_id,
+                    title: newCourseForm.title,
+                    description: newCourseForm.description,
+                    official_url: newCourseForm.official_url,
+                    difficulty: newCourseForm.difficulty,
+                    duration: newCourseForm.duration,
+                    is_free: newCourseForm.is_free,
+                    skills: newCourseForm.skills.split(',').map((s) => s.trim()).filter(Boolean),
+                    related_careers: newCourseForm.related_careers.split(',').map((s) => s.trim()).filter(Boolean),
+                  });
+                  success('Course Added', newCourseForm.title);
+                  setNewCourseForm((p) => ({ ...p, title: '', description: '', skills: '', related_careers: '' }));
+                  loadAdminData();
+                } catch (err: any) {
+                  warning('Course Error', err.message);
+                }
+              }}
+              className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] grid grid-cols-1 md:grid-cols-3 gap-2 text-xs"
+            >
+              <select
+                value={newCourseForm.provider_id}
+                onChange={(e) => setNewCourseForm({ ...newCourseForm, provider_id: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              >
+                {courseProvidersList.map((pr) => (
+                  <option key={pr.id} value={pr.id}>{pr.name}</option>
+                ))}
+              </select>
+              <input
+                required
+                placeholder="Course Title *"
+                value={newCourseForm.title}
+                onChange={(e) => setNewCourseForm({ ...newCourseForm, title: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              />
+              <input
+                required
+                placeholder="Official URL *"
+                value={newCourseForm.official_url}
+                onChange={(e) => setNewCourseForm({ ...newCourseForm, official_url: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              />
+              <input
+                required
+                placeholder="Short Description *"
+                value={newCourseForm.description}
+                onChange={(e) => setNewCourseForm({ ...newCourseForm, description: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white md:col-span-2"
+              />
+              <select
+                value={newCourseForm.difficulty}
+                onChange={(e) => setNewCourseForm({ ...newCourseForm, difficulty: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              >
+                <option value="Beginner">Beginner</option>
+                <option value="Intermediate">Intermediate</option>
+                <option value="Advanced">Advanced</option>
+              </select>
+              <input
+                placeholder="Skills (comma-separated)"
+                value={newCourseForm.skills}
+                onChange={(e) => setNewCourseForm({ ...newCourseForm, skills: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              />
+              <input
+                placeholder="Related Careers (comma-separated)"
+                value={newCourseForm.related_careers}
+                onChange={(e) => setNewCourseForm({ ...newCourseForm, related_careers: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              />
+              <Button type="submit" variant="primary" size="sm">
+                Add Curated Course
+              </Button>
+            </form>
+
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {curatedCoursesList.map((crs) => (
+                <div key={crs.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-semibold text-[#252525]">{crs.title}</div>
+                    <div className="text-[11px] text-[#686761]">
+                      {crs.provider?.name} • {crs.difficulty} • Verified {crs.last_verified_at ? new Date(crs.last_verified_at).toLocaleDateString() : 'Now'}
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={async () => {
+                      await api.adminDeleteCourse(crs.id);
+                      success('Course Deleted', crs.title);
+                      loadAdminData();
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {/* Guidance Aptitude & Skill Quiz Questions CRUD */}
+          <Card className="p-5 space-y-4">
+            <h3 className="text-sm font-bold text-[#252525] uppercase tracking-wider">
+              RIASEC ({assessmentQsList.length}) &amp; Aptitude / Skill Quiz Questions ({guidanceQsList.length})
+            </h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const opts = newQuizQ.optionsText.split('|').map((s) => s.trim()).filter(Boolean);
+                  await api.adminCreateGuidanceQuestion({
+                    track: newQuizQ.track,
+                    target_group: newQuizQ.track === 'school_aptitude' ? 'school' : 'engineering',
+                    difficulty: newQuizQ.difficulty,
+                    question_text: newQuizQ.question_text,
+                    options: opts,
+                    correct_index: Number(newQuizQ.correct_index),
+                    explanation: newQuizQ.explanation || undefined,
+                  });
+                  success('Quiz Question Added', '');
+                  setNewQuizQ((p) => ({ ...p, question_text: '', explanation: '' }));
+                  loadAdminData();
+                } catch (err: any) {
+                  warning('Question Error', err.message);
+                }
+              }}
+              className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] grid grid-cols-1 md:grid-cols-3 gap-2 text-xs"
+            >
+              <select
+                value={newQuizQ.track}
+                onChange={(e) => setNewQuizQ({ ...newQuizQ, track: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              >
+                <option value="school_aptitude">School Aptitude</option>
+                <option value="web_fullstack">Web &amp; Full-Stack</option>
+                <option value="data_ai_ml">Data Science &amp; AI/ML</option>
+                <option value="cybersecurity">Cybersecurity</option>
+                <option value="cloud_devops">Cloud &amp; DevOps</option>
+              </select>
+              <select
+                value={newQuizQ.difficulty}
+                onChange={(e) => setNewQuizQ({ ...newQuizQ, difficulty: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              >
+                <option value="Beginner">Beginner</option>
+                <option value="Intermediate">Intermediate</option>
+              </select>
+              <input
+                type="number"
+                min={0}
+                max={3}
+                placeholder="Correct option index (0-3)"
+                value={newQuizQ.correct_index}
+                onChange={(e) => setNewQuizQ({ ...newQuizQ, correct_index: Number(e.target.value) })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              />
+              <input
+                required
+                placeholder="Question Text *"
+                value={newQuizQ.question_text}
+                onChange={(e) => setNewQuizQ({ ...newQuizQ, question_text: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white md:col-span-3"
+              />
+              <input
+                required
+                placeholder="Options separated by | (e.g. A | B | C | D)"
+                value={newQuizQ.optionsText}
+                onChange={(e) => setNewQuizQ({ ...newQuizQ, optionsText: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white md:col-span-2"
+              />
+              <Button type="submit" variant="primary" size="sm">
+                Add Quiz Question
+              </Button>
+            </form>
+
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {guidanceQsList.map((gq) => (
+                <div key={gq.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] flex items-center justify-between text-xs gap-2">
+                  <div className="truncate">
+                    <div className="font-semibold text-[#252525] truncate">{gq.question_text}</div>
+                    <div className="text-[11px] text-[#686761]">{gq.track} • {gq.difficulty}</div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={async () => {
+                      await api.adminDeleteGuidanceQuestion(gq.id);
+                      success('Question Deleted', '');
+                      loadAdminData();
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </Card>
         </div>
       )}
 

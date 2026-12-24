@@ -33,6 +33,15 @@ import {
   School,
   X
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -107,17 +116,32 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Synopsis P1: 3-Group Flow, RIASEC Breakdown & Timed Aptitude / Skill Quizzes
+  const [quizPhase, setQuizPhase] = useState<'group' | 'riasec' | 'skill_quiz'>('group');
+  const [studentGroup, setStudentGroup] = useState<'after_10th' | 'after_12th' | 'engineering'>('after_12th');
+  const [streamOrBranch, setStreamOrBranch] = useState<string>('Science (PCM)');
+  const [yearOfStudy, setYearOfStudy] = useState<string>('2nd Year');
+  const [selectedSkillTrack, setSelectedSkillTrack] = useState<string>('web_fullstack');
+  const [guidanceTracks, setGuidanceTracks] = useState<any[]>([]);
+  const [guidanceQuestions, setGuidanceQuestions] = useState<any[]>([]);
+  const [skillAnswers, setSkillAnswers] = useState<Record<string, number>>({});
+  const [quizTimeLeft, setQuizTimeLeft] = useState<number>(360);
+  const [quizResult, setQuizResult] = useState<any | null>(null);
+  const [riasecScores, setRiasecScores] = useState<Record<string, number> | null>(null);
+  const [weightsUsed, setWeightsUsed] = useState<any | null>(null);
+
   // Load initial data
   useEffect(() => {
     let isMounted = true;
     const loadInitialData = async () => {
       try {
-        const [qRes, recRes, catRes, savedRes, careersRes] = await Promise.all([
+        const [qRes, recRes, catRes, savedRes, careersRes, quizRes] = await Promise.all([
           api.getAssessmentQuestions().catch(() => []),
           api.getMyCareerRecommendations().catch(() => []),
           api.getCategories().catch(() => []),
           api.getMySavedCareers().catch(() => []),
           api.listCareers().catch(() => []),
+          api.getGuidanceQuizzes().catch(() => ({ tracks: [], questions: [] })),
         ]);
 
         if (!isMounted) return;
@@ -126,6 +150,8 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
         setRecommendations(recRes);
         setCategories(catRes);
         setAllCareers(careersRes);
+        setGuidanceTracks(quizRes?.tracks || []);
+        setGuidanceQuestions(quizRes?.questions || []);
 
         const savedSet = new Set<string>(savedRes.map((c: any) => c.id));
         setSavedCareerIds(savedSet);
@@ -198,18 +224,75 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
     }
   };
 
-  const handleSubmitQuiz = async () => {
-    if (Object.keys(answers).length < questions.length) {
-      warning('Questions Remaining', 'Please answer all questions before submitting.');
-      return;
-    }
+  useEffect(() => {
+    if (mode !== 'quiz' || quizPhase !== 'skill_quiz' || quizResult || quizTimeLeft <= 0) return;
+    const t = setInterval(() => {
+      setQuizTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [mode, quizPhase, quizResult, quizTimeLeft]);
+
+  const activeTrackKey = studentGroup === 'engineering' ? selectedSkillTrack : 'school_aptitude';
+  const activeQuizQuestions = guidanceQuestions.filter((q) => q.track === activeTrackKey);
+
+  const handleSubmitSkillQuizOnly = async () => {
     setIsSubmitting(true);
     try {
-      const recs = await api.submitAssessment(answers);
+      const timeTaken = Math.max(0, 360 - quizTimeLeft);
+      const res = await api.submitGuidanceQuiz({
+        student_group: studentGroup,
+        track: activeTrackKey,
+        answers: skillAnswers,
+        time_taken_seconds: timeTaken,
+      });
+      setQuizResult(res);
+      if (res.placed_level) {
+        try {
+          localStorage.setItem('skillgen_last_skill_level', res.placed_level);
+        } catch {}
+      }
+      success(
+        'Skill & Aptitude Check Scored',
+        `Score: ${res.score_percentage}%${res.placed_level ? ` • Placed Level: ${res.placed_level}` : ''}`
+      );
+    } catch (err: any) {
+      warning('Quiz Submission Error', err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSubmitQuiz = async (overrideSkillRes?: any) => {
+    if (Object.keys(answers).length < questions.length) {
+      warning('Questions Remaining', 'Please answer all RIASEC interest questions before submitting.');
+      return;
+    }
+    const finalQuizRes = overrideSkillRes ?? quizResult;
+    setIsSubmitting(true);
+    try {
+      const res = await api.submitAssessment({
+        responses: answers,
+        student_group: studentGroup,
+        stream_or_branch: streamOrBranch,
+        year_of_study: studentGroup === 'engineering' ? yearOfStudy : null,
+        aptitude_score:
+          studentGroup !== 'engineering' && finalQuizRes ? finalQuizRes.score_percentage : null,
+        skill_track:
+          studentGroup === 'engineering' && finalQuizRes ? finalQuizRes.track : null,
+        skill_quiz_score:
+          studentGroup === 'engineering' && finalQuizRes ? finalQuizRes.score_percentage : null,
+        skill_level:
+          studentGroup === 'engineering' && finalQuizRes?.placed_level
+            ? finalQuizRes.placed_level
+            : null,
+      });
       localStorage.removeItem('skillgen_assessment_draft');
+      const recs = Array.isArray(res) ? res : res?.recommendations || [];
       setRecommendations(recs);
+      setRiasecScores(res?.riasec_scores || null);
+      setWeightsUsed(res?.weights_used || null);
       setMode('recommendations');
-      success('Assessment Completed!', 'Personalized career recommendations generated successfully.');
+      success('Assessment Completed!', 'RIASEC profile & weighted career recommendations generated.');
     } catch (err: any) {
       warning('Assessment Error', err.message);
     } finally {
@@ -315,10 +398,10 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse ml-1" />
           </div>
           <h1 className="font-serif-editorial text-2xl sm:text-4xl font-extrabold text-[var(--text-primary)] tracking-tight">
-            Explore 60 Verified Career Pathways
+            Explore {allCareers.length} Verified Career Pathways
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1.5 max-w-2xl leading-relaxed">
-            Discover verified profiles across Engineering, Healthcare, Law, Civil Services, Defence, Banking, Creative Arts and Academia with Indian salary standards, eligibility criteria, and learning roadmaps.
+            Discover verified profiles across Engineering, Agriculture, Healthcare, Law, Civil Services, Defence, Banking, Creative Arts and Academia with Indian salary standards, eligibility criteria, and learning roadmaps.
           </p>
         </div>
 
@@ -345,6 +428,10 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
             size="sm"
             onClick={() => {
               setCurrentQIndex(0);
+              setQuizPhase('group');
+              setQuizResult(null);
+              setSkillAnswers({});
+              setQuizTimeLeft(360);
               setMode('quiz');
             }}
           >
@@ -360,8 +447,8 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
             <Compass className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-lg font-bold text-[var(--text-primary)]">60 Profiles</div>
-            <div className="text-[11px] text-[var(--text-secondary)]">11 Career Disciplines</div>
+            <div className="text-lg font-bold text-[var(--text-primary)]">{allCareers.length} Profiles</div>
+            <div className="text-[11px] text-[var(--text-secondary)]">{categories.length} Career Disciplines</div>
           </div>
         </div>
 
@@ -423,107 +510,365 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
         </div>
       )}
 
-      {/* MODE 1: ASSESSMENT QUIZ */}
+      {/* MODE 1: 3-STAGE SYNOPSIS ASSESSMENT (GROUP -> RIASEC -> APTITUDE / TIMED SKILL QUIZ) */}
       {mode === 'quiz' && (
-        <div className="max-w-3xl mx-auto w-full">
-          {questions.length > 0 ? (
-            <Card className="p-6 sm:p-8">
-              {/* Progress Tracker */}
-              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-3">
-                <span className="font-semibold text-[var(--text-primary)]">
-                  Question {currentQIndex + 1} of {questions.length}
-                </span>
-                <span className="capitalize px-2.5 py-0.5 rounded-lg bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-subtle)] text-[11px]">
-                  {questions[currentQIndex].category.replace('_', ' ')}
-                </span>
+        <div className="max-w-3xl mx-auto w-full space-y-4">
+          {/* Stage Stepper */}
+          <div className="grid grid-cols-3 gap-2 text-xs">
+            {[
+              { id: 'group', label: '1. Select Group' },
+              { id: 'riasec', label: '2. RIASEC Interest Test' },
+              {
+                id: 'skill_quiz',
+                label:
+                  studentGroup === 'engineering'
+                    ? '3. Timed Skill Quiz'
+                    : '3. Aptitude Check',
+              },
+            ].map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setQuizPhase(st.id as any)}
+                className={`p-2.5 rounded-xl border font-semibold transition-all ${
+                  quizPhase === st.id
+                    ? 'bg-[#252525] text-white border-[#252525]'
+                    : 'bg-white text-[#686761] border-[#E2E0D9]'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+
+          {quizPhase === 'group' && (
+            <Card className="p-6 sm:p-8 space-y-5">
+              <div>
+                <h2 className="text-xl font-bold text-[var(--text-primary)]">
+                  Step 1: Choose Your Academic Stage
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)] mt-1">
+                  Works for both Guest &amp; Registered students. Your group selects the right aptitude or engineering skill quiz and pathway guidance.
+                </p>
               </div>
 
-              <ProgressBar
-                value={currentQIndex + 1}
-                max={questions.length}
-                showPercentage
-                size="md"
-                className="mb-8"
-              />
-
-              {/* Question Text */}
-              <h2 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] mb-6 leading-snug">
-                {questions[currentQIndex].question_text}
-              </h2>
-
-              {/* Options */}
-              <div className="flex flex-col gap-3 mb-8">
-                {questions[currentQIndex].options.map((option, idx) => {
-                  const isSelected = answers[questions[currentQIndex].id] === idx;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => handleOptionSelect(questions[currentQIndex].id, idx)}
-                      className={`text-left p-4 rounded-xl border text-sm font-medium transition-all flex items-center justify-between gap-3 ${
-                        isSelected
-                          ? 'bg-[var(--bg-secondary)] border-[#252525] text-[var(--text-primary)] shadow-subtle'
-                          : 'bg-[var(--bg-secondary)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <span>{option.text}</span>
-                      {isSelected ? (
-                        <CheckCircle2 className="w-5 h-5 text-[var(--text-primary)] shrink-0" />
-                      ) : (
-                        <div className="w-5 h-5 rounded-full border border-[var(--border-strong)] shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[
+                  {
+                    id: 'after_10th',
+                    title: 'After 10th',
+                    desc: 'Stream selection (Science, Commerce, Arts) & Polytechnic Diplomas',
+                  },
+                  {
+                    id: 'after_12th',
+                    title: 'After 12th',
+                    desc: 'Degrees, entrance exams & multi-disciplinary pathways',
+                  },
+                  {
+                    id: 'engineering',
+                    title: 'Engineering',
+                    desc: 'Specializations + timed tech skill quizzes & level placement',
+                  },
+                ].map((grp) => (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    onClick={() => setStudentGroup(grp.id as any)}
+                    className={`text-left p-4 rounded-xl border transition-all ${
+                      studentGroup === grp.id
+                        ? 'bg-[#EEECE6] border-[#252525] text-[#252525]'
+                        : 'bg-[#FAF9F6] border-[#E2E0D9] text-[#686761] hover:border-[#252525]/50'
+                    }`}
+                  >
+                    <div className="font-bold text-sm text-[#252525]">{grp.title}</div>
+                    <div className="text-[11px] mt-1 leading-relaxed">{grp.desc}</div>
+                  </button>
+                ))}
               </div>
 
-              {/* Navigation Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border-subtle)]">
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    disabled={currentQIndex === 0}
-                    onClick={handlePrevQuestion}
-                    icon={<ArrowLeft className="w-4 h-4" />}
+              {studentGroup === 'after_12th' && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#252525]">12th Stream</label>
+                  <select
+                    value={streamOrBranch}
+                    onChange={(e) => setStreamOrBranch(e.target.value)}
+                    className="w-full p-2.5 rounded-xl border border-[#E2E0D9] bg-[#FAF9F6] text-xs text-[#252525]"
                   >
-                    Back
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="md"
-                    onClick={handleSaveQuizProgress}
-                  >
-                    Save Progress
-                  </Button>
+                    <option value="Science (PCM)">Science (PCM)</option>
+                    <option value="Science (PCB)">Science (PCB)</option>
+                    <option value="Commerce">Commerce</option>
+                    <option value="Arts / Humanities">Arts / Humanities</option>
+                  </select>
                 </div>
+              )}
 
-                {currentQIndex < questions.length - 1 ? (
-                  <Button
-                    variant="primary"
-                    size="md"
-                    disabled={answers[questions[currentQIndex].id] === undefined}
-                    onClick={handleNextQuestion}
-                    icon={<ArrowRight className="w-4 h-4" />}
-                  >
-                    Next
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="md"
-                    isLoading={isSubmitting}
-                    disabled={answers[questions[currentQIndex].id] === undefined}
-                    onClick={handleSubmitQuiz}
-                    icon={<CheckCircle2 className="w-4 h-4" />}
-                  >
-                    Submit Assessment
-                  </Button>
-                )}
+              {studentGroup === 'engineering' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-[#252525] block mb-1">Engineering Branch</label>
+                    <input
+                      value={streamOrBranch}
+                      onChange={(e) => setStreamOrBranch(e.target.value)}
+                      placeholder="Computer / IT / ENTC / Mechanical"
+                      className="w-full p-2.5 rounded-xl border border-[#E2E0D9] bg-[#FAF9F6] text-xs text-[#252525]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[#252525] block mb-1">Year</label>
+                    <select
+                      value={yearOfStudy}
+                      onChange={(e) => setYearOfStudy(e.target.value)}
+                      className="w-full p-2.5 rounded-xl border border-[#E2E0D9] bg-[#FAF9F6] text-xs text-[#252525]"
+                    >
+                      <option value="1st Year">1st Year</option>
+                      <option value="2nd Year">2nd Year</option>
+                      <option value="3rd Year">3rd Year</option>
+                      <option value="Final Year">Final Year</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[#252525] block mb-1">Skill Quiz Track</label>
+                    <select
+                      value={selectedSkillTrack}
+                      onChange={(e) => setSelectedSkillTrack(e.target.value)}
+                      className="w-full p-2.5 rounded-xl border border-[#E2E0D9] bg-[#FAF9F6] text-xs text-[#252525]"
+                    >
+                      <option value="web_fullstack">Web &amp; Full-Stack Dev</option>
+                      <option value="data_ai_ml">Data Science &amp; AI/ML</option>
+                      <option value="cybersecurity">Cybersecurity</option>
+                      <option value="cloud_devops">Cloud &amp; DevOps</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end pt-2 border-t border-[#E2E0D9]">
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => setQuizPhase('riasec')}
+                  icon={<ArrowRight className="w-4 h-4" />}
+                >
+                  Continue to Holland RIASEC Test
+                </Button>
               </div>
             </Card>
-          ) : (
-            <Card className="text-center py-10">No assessment questions found.</Card>
+          )}
+
+          {quizPhase === 'riasec' && (
+            questions.length > 0 ? (
+              <Card className="p-6 sm:p-8">
+                {/* Progress Tracker */}
+                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-3">
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    Question {currentQIndex + 1} of {questions.length}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {questions[currentQIndex].riasec_dimension && (
+                      <Badge variant="outline">
+                        RIASEC: {questions[currentQIndex].riasec_dimension}
+                      </Badge>
+                    )}
+                    <span className="capitalize px-2.5 py-0.5 rounded-lg bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-subtle)] text-[11px]">
+                      {questions[currentQIndex].category.replace('_', ' ')}
+                    </span>
+                  </div>
+                </div>
+
+                <ProgressBar
+                  value={currentQIndex + 1}
+                  max={questions.length}
+                  showPercentage
+                  size="md"
+                  className="mb-8"
+                />
+
+                {/* Question Text */}
+                <h2 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] mb-6 leading-snug">
+                  {questions[currentQIndex].question_text}
+                </h2>
+
+                {/* Options */}
+                <div className="flex flex-col gap-3 mb-8">
+                  {questions[currentQIndex].options.map((option, idx) => {
+                    const isSelected = answers[questions[currentQIndex].id] === idx;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleOptionSelect(questions[currentQIndex].id, idx)}
+                        className={`text-left p-4 rounded-xl border text-sm font-medium transition-all flex items-center justify-between gap-3 ${
+                          isSelected
+                            ? 'bg-[var(--bg-secondary)] border-[#252525] text-[var(--text-primary)] shadow-subtle'
+                            : 'bg-[var(--bg-secondary)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span>{option.text}</span>
+                        {isSelected ? (
+                          <CheckCircle2 className="w-5 h-5 text-[var(--text-primary)] shrink-0" />
+                        ) : (
+                          <div className="w-5 h-5 rounded-full border border-[var(--border-strong)] shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Navigation Controls */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      disabled={currentQIndex === 0}
+                      onClick={handlePrevQuestion}
+                      icon={<ArrowLeft className="w-4 h-4" />}
+                    >
+                      Back
+                    </Button>
+                    <Button variant="ghost" size="md" onClick={handleSaveQuizProgress}>
+                      Save Progress
+                    </Button>
+                  </div>
+
+                  {currentQIndex < questions.length - 1 ? (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      disabled={answers[questions[currentQIndex].id] === undefined}
+                      onClick={handleNextQuestion}
+                      icon={<ArrowRight className="w-4 h-4" />}
+                    >
+                      Next
+                    </Button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        isLoading={isSubmitting}
+                        disabled={answers[questions[currentQIndex].id] === undefined}
+                        onClick={() => handleSubmitQuiz()}
+                      >
+                        Finish (Interest-Only)
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        disabled={answers[questions[currentQIndex].id] === undefined}
+                        onClick={() => {
+                          setQuizTimeLeft(360);
+                          setQuizPhase('skill_quiz');
+                        }}
+                        icon={<ArrowRight className="w-4 h-4" />}
+                      >
+                        {studentGroup === 'engineering'
+                          ? 'Next: Timed Skill Quiz'
+                          : 'Next: Aptitude Check'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </Card>
+            ) : (
+              <Card className="text-center py-10">No assessment questions found.</Card>
+            )
+          )}
+
+          {quizPhase === 'skill_quiz' && (
+            <Card className="p-6 sm:p-8 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E0D9] pb-4">
+                <div>
+                  <h2 className="text-lg font-bold text-[#252525]">
+                    {guidanceTracks.find((t) => t.track === activeTrackKey)?.title ||
+                      (studentGroup === 'engineering'
+                        ? 'Timed Engineering Skill Quiz'
+                        : 'School Aptitude & Reasoning Check')}
+                  </h2>
+                  <p className="text-xs text-[#686761]">
+                    {studentGroup === 'engineering'
+                      ? 'Automatically places you at Beginner (<70%) or Intermediate (>=70%) level and calibrates tech rankings.'
+                      : 'Measures quantitative and logical aptitude to combine with your RIASEC interest scores.'}
+                  </p>
+                </div>
+                <Badge variant={quizTimeLeft < 60 ? 'rose' : 'outline'}>
+                  <Clock className="w-3.5 h-3.5 inline mr-1" />
+                  {Math.floor(quizTimeLeft / 60)}:{String(quizTimeLeft % 60).padStart(2, '0')}
+                </Badge>
+              </div>
+
+              {activeQuizQuestions.map((gq, qIdx) => (
+                <div key={gq.id} className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#252525]">
+                      Q{qIdx + 1}. {gq.question_text}
+                    </span>
+                    <Badge variant="muted">{gq.difficulty}</Badge>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(gq.options || []).map((opt: string, oIdx: number) => {
+                      const picked = skillAnswers[gq.id] === oIdx;
+                      return (
+                        <button
+                          key={oIdx}
+                          type="button"
+                          disabled={!!quizResult}
+                          onClick={() => setSkillAnswers((prev) => ({ ...prev, [gq.id]: oIdx }))}
+                          className={`text-left p-2.5 rounded-lg border text-xs transition-all ${
+                            picked
+                              ? 'bg-[#252525] text-white border-[#252525]'
+                              : 'bg-white text-[#252525] border-[#E2E0D9] hover:border-[#252525]/50'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              {quizResult && (
+                <div className="p-4 rounded-xl bg-[#EEECE6] border border-[#252525]/30 text-xs space-y-1">
+                  <div className="font-bold text-[#252525]">
+                    Result: {quizResult.correct_count}/{quizResult.total_questions} ({quizResult.score_percentage}%)
+                    {quizResult.placed_level ? ` • Placed Level: ${quizResult.placed_level}` : ''}
+                  </div>
+                  <p className="text-[#686761]">
+                    Click &quot;Generate Combined Recommendations&quot; below to combine your RIASEC interest + {studentGroup === 'engineering' ? 'Skill Quiz' : 'Aptitude'} scores using documented weights.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E2E0D9]">
+                <Button variant="secondary" size="md" onClick={() => setQuizPhase('riasec')}>
+                  Back to RIASEC
+                </Button>
+                <div className="flex items-center gap-2">
+                  {!quizResult ? (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      isLoading={isSubmitting}
+                      disabled={activeQuizQuestions.length === 0}
+                      onClick={handleSubmitSkillQuizOnly}
+                    >
+                      Score {studentGroup === 'engineering' ? 'Skill Quiz' : 'Aptitude Check'}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      isLoading={isSubmitting}
+                      onClick={() => handleSubmitQuiz(quizResult)}
+                      icon={<CheckCircle2 className="w-4 h-4" />}
+                    >
+                      Generate Combined Recommendations
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </Card>
           )}
         </div>
       )}
@@ -538,6 +883,41 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
               <strong className="text-[var(--text-primary)]">Recommendation Algorithm Notice:</strong> Match percentages are recommendation scores generated from your interests, favourite subjects, and aptitudes. They represent suitability benchmarks, not statutory guarantees of recruitment or admission.
             </div>
           </div>
+
+          {/* RIASEC Breakdown & Transparent Scoring Weights */}
+          {riasecScores && (
+            <Card className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#252525]">
+                    Your Holland RIASEC Interest Profile
+                  </h3>
+                  <p className="text-xs text-[#686761]">
+                    {weightsUsed
+                      ? `Weights applied (${weightsUsed.group_key}): ${Math.round(weightsUsed.riasec_weight * 100)}% RIASEC + ${Math.round(weightsUsed.aptitude_weight * 100)}% Aptitude + ${Math.round(weightsUsed.skill_weight * 100)}% Skill Quiz`
+                      : 'Results are guidance benchmarks, not a final career decision.'}
+                  </p>
+                </div>
+                <Badge variant="outline">Guidance Benchmark</Badge>
+              </div>
+              <div className="h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={Object.entries(riasecScores).map(([dimension, score]) => ({
+                      dimension,
+                      score,
+                    }))}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E0D9" />
+                    <XAxis dataKey="dimension" tick={{ fontSize: 11, fill: '#686761' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#686761' }} />
+                    <Tooltip />
+                    <Bar dataKey="score" name="Interest Score %" fill="#252525" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          )}
 
           {recommendations.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -556,6 +936,13 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
                             <Badge variant="cyan" className="font-bold">
                               {rec.match_percentage}% Match
                             </Badge>
+                            {rec.is_interest_based !== false && rec.scoring_basis !== 'interest+skill' ? (
+                              <Badge variant="outline">Interest-Based</Badge>
+                            ) : (
+                              <Badge variant="solid">
+                                Skill Calibrated{rec.recommended_course_level ? ` (${rec.recommended_course_level})` : ''}
+                              </Badge>
+                            )}
                             <Badge variant={c.sector === 'Government' ? 'amber' : c.sector === 'Both' ? 'purple' : 'slate'}>
                               {c.sector === 'Government' ? '🏛️ Govt' : c.sector === 'Both' ? '🌐 Govt & Pvt' : '🏢 Private'}
                             </Badge>
@@ -1198,6 +1585,7 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
                             <div className="text-[11px] text-[var(--text-secondary)]">
                               {ex.conducting_body && `Body: ${ex.conducting_body}`}
                               {ex.exam_level && ` • ${ex.exam_level} Level`}
+                              {ex.last_verified_at && ` • Verified ${new Date(ex.last_verified_at).toLocaleDateString()}`}
                             </div>
                           </div>
                           {ex.official_url && (

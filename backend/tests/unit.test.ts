@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { resolveRuntimeSecrets, settings } from "../src/config/env.js";
+import { sendOtpEmail } from "../src/utils/email.js";
 import {
   createAccessToken,
   decodeAccessToken,
@@ -25,6 +27,10 @@ import {
 import { computeOpportunityMatch } from "../src/services/employmentService.js";
 import { buildCvPdf } from "../src/services/pdfService.js";
 import { computeProficiency } from "../src/services/skillService.js";
+import {
+  computeQuizPlacementLevel,
+  computeRiasecScores,
+} from "../src/services/recommendationEngine.js";
 
 describe("Security & Crypto Parity", () => {
   it("hashes and verifies passwords with Argon2id and legacy seeded lookup", async () => {
@@ -33,11 +39,51 @@ describe("Security & Crypto Parity", () => {
     expect(await verifyPassword("StrongPass123!", hash)).toBe(true);
     expect(await verifyPassword("WrongPass!", hash)).toBe(false);
 
-    // Seeded admin hash from Python backend
+    // Seeded admin hash verified purely via Argon2id (no plaintext lookup)
     const seededAdminHash =
       "$argon2id$v=19$m=19456,t=2,p=1$GzXqTiYc43EMDdYnmMdhXw$/JJJ4MCO/rQ9G+/RBnT/ZARdv3sUOogwtTM8yFZYBVI";
     expect(await verifyPassword("AdminPass123!", seededAdminHash)).toBe(true);
     expect(await verifyPassword("WrongAdmin!", seededAdminHash)).toBe(false);
+  });
+
+  it("blocks insecure or missing secrets in production and blocks dev OTP fallback in production", async () => {
+    expect(() =>
+      resolveRuntimeSecrets({
+        APP_ENV: "production",
+        DATABASE_URL: "postgresql://db",
+      } as NodeJS.ProcessEnv)
+    ).toThrow(/SECRET_KEY/);
+
+    expect(() =>
+      resolveRuntimeSecrets({
+        APP_ENV: "production",
+        SECRET_KEY: "a".repeat(32),
+        ENCRYPTION_KEY: "b".repeat(32),
+      } as NodeJS.ProcessEnv)
+    ).toThrow(/DATABASE_URL/);
+
+    const ok = resolveRuntimeSecrets({
+      APP_ENV: "production",
+      SECRET_KEY: "x".repeat(40),
+      ENCRYPTION_KEY: "y".repeat(40),
+      DATABASE_URL: "postgresql://db",
+    } as NodeJS.ProcessEnv);
+    expect(ok.isProduction).toBe(true);
+    expect(ok.secretKey).toBe("x".repeat(40));
+
+    const prevEnv = settings.APP_ENV;
+    const prevKey = settings.RESEND_API_KEY;
+    try {
+      settings.APP_ENV = "production";
+      settings.RESEND_API_KEY = "";
+      const emailRes = await sendOtpEmail("student@example.com", "123456", "Test");
+      expect(emailRes.success).toBe(false);
+      expect(emailRes.meta.dev_mode).toBe(false);
+      expect(emailRes.meta.otp).toBeUndefined();
+    } finally {
+      settings.APP_ENV = prevEnv;
+      settings.RESEND_API_KEY = prevKey;
+    }
   });
 
   it("generates, hashes, and verifies 6-digit OTPs", async () => {
@@ -212,5 +258,38 @@ describe("Services & Scoring Engines", () => {
         crypto.createHmac("sha1", "x").update("{}").digest("hex")
       )
     ).toBe(false);
+  });
+
+  it("computes Holland RIASEC scores and quiz Beginner/Intermediate placement", () => {
+    expect(computeQuizPlacementLevel(69.9)).toBe("Beginner");
+    expect(computeQuizPlacementLevel(70)).toBe("Intermediate");
+    expect(computeQuizPlacementLevel(95)).toBe("Intermediate");
+
+    const scores = computeRiasecScores(
+      [
+        {
+          id: "q-r",
+          category: "tech",
+          question_text: "Hands-on systems",
+          question_type: "multiple_choice",
+          weight: 1,
+          riasec_dimension: "Realistic",
+          target_group: "all",
+          is_active: true,
+          order_index: 1,
+          options: [
+            {
+              text: "Build networks",
+              traits: { technical: 1 },
+              riasec: { Realistic: 1, Investigative: 0.4 },
+            },
+          ],
+        },
+      ],
+      { "q-r": 0 }
+    );
+    expect(scores.Realistic).toBeGreaterThan(70);
+    expect(scores).toHaveProperty("Conventional");
+    expect(scores).toHaveProperty("Enterprising");
   });
 });

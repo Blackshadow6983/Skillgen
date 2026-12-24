@@ -81,6 +81,7 @@ export interface CareerExam {
   conducting_body?: string;
   exam_level?: string;
   official_url?: string;
+  last_verified_at?: string;
 }
 
 export interface CareerQualification {
@@ -132,6 +133,9 @@ export interface Career {
   minimum_education?: string;
   is_government?: boolean;
   official_website?: string;
+  last_verified_at?: string;
+  has_skill_quiz?: boolean;
+  skill_track?: string | null;
 
   starting_salary?: string;
   experienced_salary?: string;
@@ -167,6 +171,8 @@ export interface AssessmentQuestion {
   question_type: string;
   options: AssessmentQuestionOption[];
   order_index: number;
+  riasec_dimension?: string;
+  target_group?: string;
 }
 
 export interface CareerRecommendation {
@@ -180,6 +186,10 @@ export interface CareerRecommendation {
   skills_to_develop?: string[];
   matched_subjects?: string[];
   education_required?: string;
+  scoring_basis?: 'interest+skill' | 'interest+aptitude' | 'interest-based' | string;
+  is_interest_based?: boolean;
+  has_skill_quiz?: boolean;
+  recommended_course_level?: 'Beginner' | 'Intermediate' | string | null;
 }
 
 export interface AcademicSubject {
@@ -235,8 +245,12 @@ export interface Course {
   related_careers: string[];
   rating: string;
   enrollment_count: string;
+  last_verified_at?: string;
   provider: CourseProvider;
   is_saved?: boolean;
+  user_status?: 'saved' | 'started' | 'completed' | null;
+  started_at?: string | null;
+  completed_at?: string | null;
 }
 
 export interface CommunityChannel {

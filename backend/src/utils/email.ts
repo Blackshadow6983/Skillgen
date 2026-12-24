@@ -2,6 +2,15 @@ import { settings } from "../config/env.js";
 
 const RESEND_API_URL = "https://api.resend.com/emails";
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export interface EmailSendResult {
   success: boolean;
   message: string;
@@ -40,7 +49,7 @@ export async function sendOtpEmail(
           <p>Discover Your Potential • Build Your Future</p>
         </div>
         <div class="content">
-          <div class="greeting">Hello <strong>${fullName}</strong>,</div>
+          <div class="greeting">Hello <strong>${escapeHtml(fullName)}</strong>,</div>
           <p style="color: #94a3b8; line-height: 1.6;">
             Welcome to SkillGen! Please use the 6-digit verification code below to verify your email address and activate your account.
           </p>
@@ -61,6 +70,18 @@ export async function sendOtpEmail(
   `;
 
   if (!settings.RESEND_API_KEY) {
+    if (settings.APP_ENV.toLowerCase() === "production") {
+      console.error(
+        `[SkillGen Email] RESEND_API_KEY is missing in production; failed to send OTP to ${recipientEmail}.`
+      );
+      return {
+        success: false,
+        message:
+          "Email delivery service is unavailable. Please configure RESEND_API_KEY in production.",
+        meta: { dev_mode: false },
+      };
+    }
+
     console.warn(
       `[SkillGen Email] Developer OTP for ${recipientEmail}: [${otp}]`
     );
@@ -70,7 +91,7 @@ export async function sendOtpEmail(
         "OTP generated successfully (Developer Mode: check backend console or verify directly).",
       meta: {
         dev_mode: true,
-        otp: settings.APP_ENV === "development" ? otp : null,
+        otp: settings.APP_ENV.toLowerCase() === "development" ? otp : null,
       },
     };
   }

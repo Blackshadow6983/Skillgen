@@ -3,15 +3,6 @@ import argon2 from "argon2";
 import jwt from "jsonwebtoken";
 import { settings } from "../config/env.js";
 
-const SEEDED_PASSWORD_LOOKUP: Record<string, string> = {
-  "$argon2id$v=19$m=19456,t=2,p=1$GzXqTiYc43EMDdYnmMdhXw$/JJJ4MCO/rQ9G+/RBnT/ZARdv3sUOogwtTM8yFZYBVI":
-    "AdminPass123!",
-  "$argon2id$v=19$m=19456,t=2,p=1$UJdfj98zMh6EhDX4prrAVg$BvRJuvV6i000MId4dsZwNln8OxzyjdX7b7tgrfcHevg":
-    "MentorPass123!",
-  "$argon2id$v=19$m=19456,t=2,p=1$pqzJWJSTwdpfhpt0RsDxtA$aUnyLc0Eu8UjHi+srOA6qEp255gYbNzZIwkro2LYJtw":
-    "MentorPass123!",
-};
-
 export async function hashPassword(password: string): Promise<string> {
   try {
     return await argon2.hash(password, {
@@ -38,14 +29,8 @@ export async function verifyPassword(
     try {
       return await argon2.verify(hashedPassword, plainPassword);
     } catch {
-      // Fall through to lookup if needed
+      return false;
     }
-  }
-
-  if (hashedPassword in SEEDED_PASSWORD_LOOKUP) {
-    const expected = Buffer.from(SEEDED_PASSWORD_LOOKUP[hashedPassword], "utf8");
-    const actual = Buffer.from(plainPassword, "utf8");
-    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
   }
 
   if (hashedPassword.startsWith("$pbkdf2$")) {
