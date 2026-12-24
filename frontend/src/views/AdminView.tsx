@@ -67,6 +67,18 @@ export const AdminView: React.FC = () => {
     skills: '',
     related_careers: '',
   });
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
+  const [editingQuizQId, setEditingQuizQId] = useState<string | null>(null);
+  const [editingAssessmentQId, setEditingAssessmentQId] = useState<string | null>(null);
+  const [assessmentQForm, setAssessmentQForm] = useState({
+    category: 'riasec_custom',
+    riasec_dimension: 'Realistic',
+    order_index: 13,
+    weight: 1.0,
+    question_text: '',
+    optionsText: 'Option 1 | Option 2 | Option 3 | Option 4',
+    is_active: true,
+  });
   const [searchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
@@ -1135,7 +1147,7 @@ export const AdminView: React.FC = () => {
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
-                  await api.adminCreateCourse({
+                  const payload = {
                     provider_id: newCourseForm.provider_id,
                     title: newCourseForm.title,
                     description: newCourseForm.description,
@@ -1145,8 +1157,15 @@ export const AdminView: React.FC = () => {
                     is_free: newCourseForm.is_free,
                     skills: newCourseForm.skills.split(',').map((s) => s.trim()).filter(Boolean),
                     related_careers: newCourseForm.related_careers.split(',').map((s) => s.trim()).filter(Boolean),
-                  });
-                  success('Course Added', newCourseForm.title);
+                  };
+                  if (editingCourseId) {
+                    await api.adminUpdateCourse(editingCourseId, payload);
+                    success('Course Updated', newCourseForm.title);
+                    setEditingCourseId(null);
+                  } else {
+                    await api.adminCreateCourse(payload);
+                    success('Course Added', newCourseForm.title);
+                  }
                   setNewCourseForm((p) => ({ ...p, title: '', description: '', skills: '', related_careers: '' }));
                   loadAdminData();
                 } catch (err: any) {
@@ -1206,31 +1225,243 @@ export const AdminView: React.FC = () => {
                 onChange={(e) => setNewCourseForm({ ...newCourseForm, related_careers: e.target.value })}
                 className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
               />
-              <Button type="submit" variant="primary" size="sm">
-                Add Curated Course
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="submit" variant="primary" size="sm">
+                  {editingCourseId ? 'Update Curated Course' : 'Add Curated Course'}
+                </Button>
+                {editingCourseId && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setEditingCourseId(null);
+                      setNewCourseForm((p) => ({ ...p, title: '', description: '', skills: '', related_careers: '' }));
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </div>
             </form>
 
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               {curatedCoursesList.map((crs) => (
-                <div key={crs.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] flex items-center justify-between text-xs">
+                <div key={crs.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] flex items-center justify-between text-xs gap-2">
                   <div>
                     <div className="font-semibold text-[#252525]">{crs.title}</div>
                     <div className="text-[11px] text-[#686761]">
                       {crs.provider?.name} • {crs.difficulty} • Verified {crs.last_verified_at ? new Date(crs.last_verified_at).toLocaleDateString() : 'Now'}
                     </div>
                   </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setEditingCourseId(crs.id);
+                        setNewCourseForm({
+                          provider_id: crs.provider?.id || courseProvidersList[0]?.id || '',
+                          title: crs.title || '',
+                          description: crs.description || '',
+                          official_url: crs.official_url || '',
+                          difficulty: crs.difficulty || 'Beginner',
+                          duration: crs.duration || '8 Weeks',
+                          is_free: Boolean(crs.is_free),
+                          skills: Array.isArray(crs.skills) ? crs.skills.join(', ') : '',
+                          related_careers: Array.isArray(crs.related_careers) ? crs.related_careers.join(', ') : '',
+                        });
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={async () => {
+                        await api.adminDeleteCourse(crs.id);
+                        success('Course Deleted', crs.title);
+                        loadAdminData();
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {/* Holland RIASEC Assessment Questions CRUD */}
+          <Card className="p-5 space-y-4">
+            <h3 className="text-sm font-bold text-[#252525] uppercase tracking-wider">
+              Holland RIASEC Interest Questions ({assessmentQsList.length})
+            </h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const optLabels = assessmentQForm.optionsText
+                    .split('|')
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const existingQ = editingAssessmentQId
+                    ? assessmentQsList.find((q) => q.id === editingAssessmentQId)
+                    : null;
+                  const existingOpts = Array.isArray(existingQ?.options) ? existingQ.options : [];
+                  const builtOptions = optLabels.map((txt, idx) => ({
+                    text: txt,
+                    traits: existingOpts[idx]?.traits || {
+                      technical: assessmentQForm.riasec_dimension === 'Realistic' ? 1 : 0.3,
+                      analytical: assessmentQForm.riasec_dimension === 'Investigative' ? 1 : 0.3,
+                      creative: assessmentQForm.riasec_dimension === 'Artistic' ? 1 : 0.2,
+                      interpersonal: assessmentQForm.riasec_dimension === 'Social' ? 1 : 0.2,
+                      leadership: assessmentQForm.riasec_dimension === 'Enterprising' ? 1 : 0.2,
+                    },
+                    riasec: existingOpts[idx]?.riasec || {
+                      [assessmentQForm.riasec_dimension]: idx === 0 ? 1.0 : 0.5,
+                    },
+                  }));
+
+                  const payload = {
+                    category: assessmentQForm.category,
+                    riasec_dimension: assessmentQForm.riasec_dimension,
+                    order_index: Number(assessmentQForm.order_index),
+                    weight: Number(assessmentQForm.weight),
+                    question_text: assessmentQForm.question_text,
+                    options: builtOptions,
+                    is_active: assessmentQForm.is_active,
+                  };
+                  if (editingAssessmentQId) {
+                    await api.adminUpdateQuestion(editingAssessmentQId, payload);
+                    success('RIASEC Question Updated', '');
+                    setEditingAssessmentQId(null);
+                  } else {
+                    await api.adminCreateQuestion(payload);
+                    success('RIASEC Question Added', '');
+                  }
+                  setAssessmentQForm((p) => ({ ...p, question_text: '' }));
+                  loadAdminData();
+                } catch (err: any) {
+                  warning('Question Error', err.message);
+                }
+              }}
+              className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] grid grid-cols-1 md:grid-cols-4 gap-2 text-xs"
+            >
+              <select
+                value={assessmentQForm.riasec_dimension}
+                onChange={(e) => setAssessmentQForm({ ...assessmentQForm, riasec_dimension: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              >
+                <option value="Realistic">Realistic</option>
+                <option value="Investigative">Investigative</option>
+                <option value="Artistic">Artistic</option>
+                <option value="Social">Social</option>
+                <option value="Enterprising">Enterprising</option>
+                <option value="Conventional">Conventional</option>
+              </select>
+              <input
+                required
+                placeholder="Category key *"
+                value={assessmentQForm.category}
+                onChange={(e) => setAssessmentQForm({ ...assessmentQForm, category: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              />
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                placeholder="Weight"
+                value={assessmentQForm.weight}
+                onChange={(e) => setAssessmentQForm({ ...assessmentQForm, weight: Number(e.target.value) })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              />
+              <input
+                type="number"
+                min="1"
+                placeholder="Order"
+                value={assessmentQForm.order_index}
+                onChange={(e) => setAssessmentQForm({ ...assessmentQForm, order_index: Number(e.target.value) })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white"
+              />
+              <input
+                required
+                placeholder="RIASEC Question Text *"
+                value={assessmentQForm.question_text}
+                onChange={(e) => setAssessmentQForm({ ...assessmentQForm, question_text: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white md:col-span-4"
+              />
+              <input
+                required
+                placeholder="Options separated by | (e.g. Option 1 | Option 2 | Option 3 | Option 4)"
+                value={assessmentQForm.optionsText}
+                onChange={(e) => setAssessmentQForm({ ...assessmentQForm, optionsText: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white md:col-span-3"
+              />
+              <div className="flex items-center gap-2">
+                <Button type="submit" variant="primary" size="sm">
+                  {editingAssessmentQId ? 'Update RIASEC Q' : 'Add RIASEC Q'}
+                </Button>
+                {editingAssessmentQId && (
                   <Button
+                    type="button"
                     variant="secondary"
                     size="sm"
-                    onClick={async () => {
-                      await api.adminDeleteCourse(crs.id);
-                      success('Course Deleted', crs.title);
-                      loadAdminData();
+                    onClick={() => {
+                      setEditingAssessmentQId(null);
+                      setAssessmentQForm((p) => ({ ...p, question_text: '' }));
                     }}
                   >
-                    Delete
+                    Cancel
                   </Button>
+                )}
+              </div>
+            </form>
+
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {assessmentQsList.map((aq) => (
+                <div key={aq.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] flex items-center justify-between text-xs gap-2">
+                  <div className="truncate">
+                    <div className="font-semibold text-[#252525] truncate">
+                      #{aq.order_index} {aq.question_text}
+                    </div>
+                    <div className="text-[11px] text-[#686761]">
+                      RIASEC: {aq.riasec_dimension || 'Mapped'} • Category: {aq.category} • Weight: {aq.weight ?? 1}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setEditingAssessmentQId(aq.id);
+                        setAssessmentQForm({
+                          category: aq.category || 'riasec_custom',
+                          riasec_dimension: aq.riasec_dimension || 'Realistic',
+                          order_index: aq.order_index || 1,
+                          weight: Number(aq.weight ?? 1),
+                          question_text: aq.question_text || '',
+                          optionsText: Array.isArray(aq.options)
+                            ? aq.options.map((o: any) => o.text || '').join(' | ')
+                            : 'Option 1 | Option 2',
+                          is_active: aq.is_active !== false,
+                        });
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={async () => {
+                        await api.adminDeleteQuestion(aq.id);
+                        success('RIASEC Question Deleted', '');
+                        loadAdminData();
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1239,14 +1470,14 @@ export const AdminView: React.FC = () => {
           {/* Guidance Aptitude & Skill Quiz Questions CRUD */}
           <Card className="p-5 space-y-4">
             <h3 className="text-sm font-bold text-[#252525] uppercase tracking-wider">
-              RIASEC ({assessmentQsList.length}) &amp; Aptitude / Skill Quiz Questions ({guidanceQsList.length})
+              Aptitude &amp; Skill Quiz Questions ({guidanceQsList.length})
             </h3>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
                   const opts = newQuizQ.optionsText.split('|').map((s) => s.trim()).filter(Boolean);
-                  await api.adminCreateGuidanceQuestion({
+                  const payload = {
                     track: newQuizQ.track,
                     target_group: newQuizQ.track === 'school_aptitude' ? 'school' : 'engineering',
                     difficulty: newQuizQ.difficulty,
@@ -1254,8 +1485,15 @@ export const AdminView: React.FC = () => {
                     options: opts,
                     correct_index: Number(newQuizQ.correct_index),
                     explanation: newQuizQ.explanation || undefined,
-                  });
-                  success('Quiz Question Added', '');
+                  };
+                  if (editingQuizQId) {
+                    await api.adminUpdateGuidanceQuestion(editingQuizQId, payload);
+                    success('Quiz Question Updated', '');
+                    setEditingQuizQId(null);
+                  } else {
+                    await api.adminCreateGuidanceQuestion(payload);
+                    success('Quiz Question Added', '');
+                  }
                   setNewQuizQ((p) => ({ ...p, question_text: '', explanation: '' }));
                   loadAdminData();
                 } catch (err: any) {
@@ -1306,9 +1544,24 @@ export const AdminView: React.FC = () => {
                 onChange={(e) => setNewQuizQ({ ...newQuizQ, optionsText: e.target.value })}
                 className="px-2.5 py-1.5 rounded-lg border border-[#E2E0D9] bg-white md:col-span-2"
               />
-              <Button type="submit" variant="primary" size="sm">
-                Add Quiz Question
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="submit" variant="primary" size="sm">
+                  {editingQuizQId ? 'Update Quiz Question' : 'Add Quiz Question'}
+                </Button>
+                {editingQuizQId && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setEditingQuizQId(null);
+                      setNewQuizQ((p) => ({ ...p, question_text: '', explanation: '' }));
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </div>
             </form>
 
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
@@ -1318,17 +1571,37 @@ export const AdminView: React.FC = () => {
                     <div className="font-semibold text-[#252525] truncate">{gq.question_text}</div>
                     <div className="text-[11px] text-[#686761]">{gq.track} • {gq.difficulty}</div>
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={async () => {
-                      await api.adminDeleteGuidanceQuestion(gq.id);
-                      success('Question Deleted', '');
-                      loadAdminData();
-                    }}
-                  >
-                    Delete
-                  </Button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setEditingQuizQId(gq.id);
+                        setNewQuizQ({
+                          track: gq.track || 'web_fullstack',
+                          target_group: gq.target_group || 'engineering',
+                          difficulty: gq.difficulty || 'Beginner',
+                          question_text: gq.question_text || '',
+                          optionsText: Array.isArray(gq.options) ? gq.options.join(' | ') : '',
+                          correct_index: Number(gq.correct_index ?? 0),
+                          explanation: gq.explanation || '',
+                        });
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={async () => {
+                        await api.adminDeleteGuidanceQuestion(gq.id);
+                        success('Question Deleted', '');
+                        loadAdminData();
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

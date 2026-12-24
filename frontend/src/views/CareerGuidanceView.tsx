@@ -92,8 +92,10 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
   });
   const [recommendations, setRecommendations] = useState<CareerRecommendation[]>([]);
   const [allCareers, setAllCareers] = useState<Career[]>([]);
+  const [allCourses, setAllCourses] = useState<any[]>([]);
   const [categories, setCategories] = useState<CareerCategory[]>([]);
   const [savedCareerIds, setSavedCareerIds] = useState<Set<string>>(new Set());
+  const [exploreGroupFilter, setExploreGroupFilter] = useState<'all' | 'after_10th' | 'after_12th' | 'engineering'>('all');
 
   // Filter States
   const [searchQuery, setSearchQuery] = useState(initialSearch);
@@ -133,12 +135,13 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
     let isMounted = true;
     const loadInitialData = async () => {
       try {
-        const [qRes, recRes, catRes, savedRes, careersRes, quizRes] = await Promise.all([
+        const [qRes, recRes, catRes, savedRes, careersRes, coursesRes, quizRes] = await Promise.all([
           api.getAssessmentQuestions().catch(() => []),
           api.getMyCareerRecommendations().catch(() => []),
           api.getCategories().catch(() => []),
           api.getMySavedCareers().catch(() => []),
           api.listCareers().catch(() => []),
+          api.listCourses().catch(() => []),
           api.getGuidanceQuizzes().catch(() => ({ tracks: [], questions: [] })),
         ]);
 
@@ -148,6 +151,7 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
         setRecommendations(recRes);
         setCategories(catRes);
         setAllCareers(careersRes);
+        setAllCourses(coursesRes);
         setGuidanceTracks(quizRes?.tracks || []);
         setGuidanceQuestions(quizRes?.questions || []);
 
@@ -289,6 +293,7 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
       setRecommendations(recs);
       setRiasecScores(res?.riasec_scores || null);
       setWeightsUsed(res?.weights_used || null);
+      setExploreGroupFilter(studentGroup);
       setMode('recommendations');
       success('Assessment Completed!', 'RIASEC profile & weighted career recommendations generated.');
     } catch (err: any) {
@@ -366,11 +371,56 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
     setSelectedEducation('all');
     setSortBy('relevance');
     setOnlySaved(false);
+    setExploreGroupFilter('all');
   };
 
-  const filteredExploreCareers = onlySaved
-    ? allCareers.filter((c) => savedCareerIds.has(c.id))
-    : allCareers;
+  const filteredExploreCareers = allCareers.filter((c) => {
+    if (onlySaved && !savedCareerIds.has(c.id)) return false;
+    if (exploreGroupFilter === 'engineering') {
+      return (
+        (c.category_name || '').toLowerCase().includes('engineering') ||
+        (c.work_type || '').toLowerCase() === 'technical' ||
+        Boolean(c.has_skill_quiz)
+      );
+    }
+    if (exploreGroupFilter === 'after_10th') {
+      const edu = (c.minimum_education || '').toLowerCase();
+      return (
+        edu.includes('10th') ||
+        edu.includes('12th') ||
+        edu.includes('diploma') ||
+        edu.includes('b.tech') ||
+        edu.includes('bachelor')
+      );
+    }
+    if (exploreGroupFilter === 'after_12th') {
+      const edu = (c.minimum_education || '').toLowerCase();
+      return !edu.includes('master') && !edu.includes('ph.d') && !edu.includes('doctorate');
+    }
+    return true;
+  });
+
+  const getMatchedCoursesForCareer = (career: Career, preferredLevel?: string | null) => {
+    const titleLow = career.title.toLowerCase();
+    const skillSet = new Set((career.required_skills || []).map((s) => s.toLowerCase()));
+    const candidates = allCourses.filter((crs) => {
+      const rel = Array.isArray(crs.related_careers) ? crs.related_careers : [];
+      if (rel.some((rc: string) => rc.toLowerCase().includes(titleLow) || titleLow.includes(rc.toLowerCase()))) {
+        return true;
+      }
+      const crsSkills = Array.isArray(crs.skills) ? crs.skills : [];
+      return crsSkills.some((sk: string) => skillSet.has(sk.toLowerCase()));
+    });
+    if (preferredLevel) {
+      const lvlLow = preferredLevel.toLowerCase();
+      candidates.sort((a, b) => {
+        const aMatch = (a.difficulty || '').toLowerCase() === lvlLow ? 0 : 1;
+        const bMatch = (b.difficulty || '').toLowerCase() === lvlLow ? 0 : 1;
+        return aMatch - bMatch;
+      });
+    }
+    return candidates.slice(0, 2);
+  };
 
   if (isLoading) {
     return (
@@ -1021,13 +1071,48 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
                         </div>
                       </div>
 
-                      {/* Required Education */}
-                      <div className="text-xs text-[var(--text-secondary)] mb-4 flex items-center gap-1.5">
-                        <GraduationCap className="w-4 h-4 text-[#252525] shrink-0" />
-                        <span className="text-[var(--text-secondary)] font-medium truncate">
-                          {c.minimum_education || c.educational_qualifications[0]}
+                      {/* Required Education & Verification Date */}
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)] mb-3">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <GraduationCap className="w-4 h-4 text-[#252525] shrink-0" />
+                          <span className="text-[var(--text-secondary)] font-medium truncate">
+                            {c.minimum_education || c.educational_qualifications[0]}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-[#686761] shrink-0">
+                          Verified {c.last_verified_at ? new Date(c.last_verified_at).toLocaleDateString() : 'Verified'}
                         </span>
                       </div>
+
+                      {/* Inline Level-Matched Curated Courses */}
+                      {(() => {
+                        const matchedCourses = getMatchedCoursesForCareer(c, rec.recommended_course_level);
+                        if (matchedCourses.length === 0) return null;
+                        return (
+                          <div className="p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] mb-4 space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#252525]">
+                              <span>Recommended Courses</span>
+                              {rec.recommended_course_level && (
+                                <span className="text-[#686761]">Matched: {rec.recommended_course_level}</span>
+                              )}
+                            </div>
+                            {matchedCourses.map((mc) => (
+                              <a
+                                key={mc.id}
+                                href={mc.official_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-white border border-[#E2E0D9] hover:border-[#252525]/50 text-[11px]"
+                              >
+                                <span className="font-medium text-[#252525] truncate">{mc.title}</span>
+                                <span className="text-[10px] text-[#686761] shrink-0">
+                                  {mc.difficulty} • {mc.provider?.name}
+                                </span>
+                              </a>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Actions */}
@@ -1094,7 +1179,27 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
                 />
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(['all', 'after_10th', 'after_12th', 'engineering'] as const).map((grp) => (
+                  <button
+                    key={grp}
+                    type="button"
+                    onClick={() => setExploreGroupFilter(grp)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all ${
+                      exploreGroupFilter === grp
+                        ? 'bg-[#252525] text-white border-[#252525]'
+                        : 'bg-[#FAF9F6] text-[#686761] border-[#E2E0D9] hover:text-[#252525]'
+                    }`}
+                  >
+                    {grp === 'all'
+                      ? 'All Groups'
+                      : grp === 'after_10th'
+                      ? 'After 10th'
+                      : grp === 'after_12th'
+                      ? 'After 12th'
+                      : 'Engineering'}
+                  </button>
+                ))}
                 <button
                   type="button"
                   onClick={() => setOnlySaved(!onlySaved)}
@@ -1291,6 +1396,12 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
                           <span>Demand Status:</span>
                           <strong className="text-[#252525] font-semibold">{c.demand_level}</strong>
                         </div>
+                        <div className="flex items-center justify-between text-[var(--text-secondary)] text-[11px]">
+                          <span>Last Verified:</span>
+                          <span className="text-[#686761]">
+                            {c.last_verified_at ? new Date(c.last_verified_at).toLocaleDateString() : 'Verified'}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Skills Preview */}
@@ -1372,6 +1483,12 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
                   {selectedCareer.sector === 'Government' ? '🏛️ Government Sector' : selectedCareer.sector === 'Both' ? '🌐 Govt & Private' : '🏢 Private Sector'}
                 </Badge>
                 <Badge variant="purple">{selectedCareer.demand_level} Demand</Badge>
+                <span className="text-[11px] text-[#686761]">
+                  Last Verified:{' '}
+                  {selectedCareer.last_verified_at
+                    ? new Date(selectedCareer.last_verified_at).toLocaleDateString()
+                    : 'Verified'}
+                </span>
               </div>
 
               {selectedCareer.official_website && (

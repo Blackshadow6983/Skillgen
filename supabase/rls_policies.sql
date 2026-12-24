@@ -20,6 +20,9 @@ ALTER TABLE community_comments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE mentorship_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE github_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE deployments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE guidance_scoring_weights ENABLE ROW LEVEL SECURITY;
+ALTER TABLE guidance_quiz_questions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE guidance_quiz_attempts ENABLE ROW LEVEL SECURITY;
 
 -- 1. USERS & PROFILES
 -- Users can view their own record; admins can view all
@@ -45,6 +48,10 @@ USING (auth.uid() = user_id);
 CREATE POLICY "Users can insert own saved courses"
 ON user_saved_courses FOR INSERT
 WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update own saved courses"
+ON user_saved_courses FOR UPDATE
+USING (auth.uid() = user_id);
 
 CREATE POLICY "Users can delete own saved courses"
 ON user_saved_courses FOR DELETE
@@ -99,11 +106,24 @@ USING (auth.uid() = student_id OR auth.uid() IN (
     SELECT user_id FROM mentorship_profiles WHERE id = mentor_id
 ));
 
--- 6. GITHUB & DEPLOYMENTS
-CREATE POLICY "Users can manage only their own GitHub account"
-ON github_accounts FOR ALL
-USING (auth.uid() = user_id);
-
-CREATE POLICY "Users can manage only their own project deployments"
+-- 6. DEPLOYMENTS (PRIVATE TO STUDENT)
+CREATE POLICY "Users can only access their own deployments"
 ON deployments FOR ALL
 USING (auth.uid() = user_id);
+
+-- 7. P1 SYNOPSIS GUIDANCE QUIZZES & WEIGHTS
+CREATE POLICY "Public can read scoring weights"
+ON guidance_scoring_weights FOR SELECT
+USING (true);
+
+CREATE POLICY "Public can read active guidance quiz questions"
+ON guidance_quiz_questions FOR SELECT
+USING (is_active = true);
+
+CREATE POLICY "Users can view own guidance quiz attempts"
+ON guidance_quiz_attempts FOR SELECT
+USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can create own guidance quiz attempts"
+ON guidance_quiz_attempts FOR INSERT
+WITH CHECK (auth.uid() = user_id);

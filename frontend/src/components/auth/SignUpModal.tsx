@@ -3,8 +3,6 @@ import {
   User,
   Mail,
   Lock,
-  Phone,
-  Calendar,
   MapPin,
   GraduationCap,
   Building2,
@@ -53,12 +51,9 @@ export const SignUpModal: React.FC = () => {
   const [role, setRole] = useState<'student' | 'organization' | 'institute'>('student');
   const [step, setStep] = useState<1 | 2>(1);
 
-  // Common Account Fields
+  // Common Account Fields (Minimal data collection for privacy)
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [dob, setDob] = useState('');
-  const [address, setAddress] = useState('');
 
   // Student Fields
   const [education, setEducation] = useState('Undergraduate');
@@ -132,9 +127,6 @@ export const SignUpModal: React.FC = () => {
         full_name: fullName.trim(),
         email: email.trim().toLowerCase(),
         password,
-        phone_number: phoneNumber || undefined,
-        date_of_birth: role === 'student' ? dob || undefined : undefined,
-        address: role === 'student' ? address || undefined : undefined,
         current_education: role === 'student' ? education : undefined,
         institution_name: role === 'student' ? institutionName || undefined : undefined,
         current_course_branch: role === 'student' ? courseBranch || undefined : undefined,
@@ -233,32 +225,9 @@ export const SignUpModal: React.FC = () => {
 
           {role === 'student' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Input
-                  label="Phone Number"
-                  type="tel"
-                  placeholder="+91 98765 43210"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  leftIcon={<Phone className="w-4 h-4" />}
-                />
-                <Input
-                  label="Date of Birth"
-                  type="date"
-                  value={dob}
-                  onChange={(e) => setDob(e.target.value)}
-                  leftIcon={<Calendar className="w-4 h-4" />}
-                />
+              <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E0D9] text-[11px] text-[#686761]">
+                <strong className="text-[#252525]">Privacy-First Guidance:</strong> Only your name, email, and academic stage are collected—no phone number, birth date, or home address is required.
               </div>
-
-              <Input
-                label="Address / City"
-                type="text"
-                placeholder="e.g. Mumbai, Maharashtra"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                leftIcon={<MapPin className="w-4 h-4" />}
-              />
 
               <div className="border-t border-[#E2E0D9] pt-4 mt-1">
                 <h4 className="text-xs font-bold text-[#686761] uppercase tracking-wider mb-3">

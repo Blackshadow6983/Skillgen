@@ -600,6 +600,13 @@ class ApiClient {
     });
   }
 
+  adminUpdateGuidanceQuestion(id: string, payload: any) {
+    return this.request<any>(`/admin/guidance-questions/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
   adminDeleteGuidanceQuestion(id: string) {
     return this.request<any>(`/admin/guidance-questions/${id}`, {
       method: 'DELETE',
