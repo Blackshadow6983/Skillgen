@@ -5,11 +5,7 @@ import {
   ExternalLink,
   Bookmark,
   CheckCircle2,
-  Filter,
-  DollarSign,
-  Award,
-  Clock,
-  Sparkles
+  Clock
 } from 'lucide-react';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';

@@ -215,6 +215,8 @@ describe("Express API Contract & RBAC", () => {
     expect(health.body.status).toBe("healthy");
     expect(health.body.database).toBe("connected");
     expect(health.body.runtime).toBe("node-express");
+    expect(health.headers["content-security-policy"]).toContain("default-src 'self'");
+    expect(health.headers["x-frame-options"]).toBe("DENY");
 
     const root = await request(app).get("/");
     expect(root.status).toBe(200);

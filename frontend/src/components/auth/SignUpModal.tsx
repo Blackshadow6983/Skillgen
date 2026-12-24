@@ -70,10 +70,10 @@ export const SignUpModal: React.FC = () => {
   // Organization Fields
   const [companyName, setCompanyName] = useState('');
   const [industry, setIndustry] = useState('');
-  const [companySize, setCompanySize] = useState('1-50 employees');
+  const [companySize] = useState('1-50 employees');
   const [orgLocation, setOrgLocation] = useState('');
   const [website, setWebsite] = useState('');
-  const [description, setDescription] = useState('');
+  const [description] = useState('');
 
   // Institute Fields
   const [instName, setInstName] = useState('');

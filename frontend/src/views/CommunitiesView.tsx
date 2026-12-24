@@ -5,18 +5,12 @@ import {
   Hash,
   Send,
   Code2,
-  Smile,
   ThumbsUp,
-  Heart,
   CheckCircle2,
-  Award,
   PlusCircle,
   HelpCircle,
-  BookOpen,
   UserCheck,
-  ShieldCheck,
-  ExternalLink,
-  Sparkles
+  ShieldCheck
 } from 'lucide-react';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
@@ -30,7 +24,7 @@ import { api } from '../services/api';
 import { Community, ChatMessage, ForumPost, MentorProfile, CommunityChannel } from '../types';
 
 export const CommunitiesView: React.FC = () => {
-  const { user, isAuthenticated, openAuthModal } = useAuth();
+  const { isAuthenticated, openAuthModal } = useAuth();
   const { success, warning } = useToast();
 
   const [communities, setCommunities] = useState<Community[]>([]);
@@ -51,7 +45,7 @@ export const CommunitiesView: React.FC = () => {
   const [showNewPostModal, setShowNewPostModal] = useState(false);
   const [newPostTitle, setNewPostTitle] = useState('');
   const [newPostContent, setNewPostContent] = useState('');
-  const [newPostCategory, setNewPostCategory] = useState('Question');
+  const [newPostCategory] = useState('Question');
 
   // Mentorship request modal
   const [selectedMentor, setSelectedMentor] = useState<MentorProfile | null>(null);
@@ -61,6 +55,12 @@ export const CommunitiesView: React.FC = () => {
 
   const [isLoading, setIsLoading] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToBottom = () => {
+    setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, 100);
+  };
 
   // 1. Initial Load of Communities & Mentors
   useEffect(() => {
@@ -88,12 +88,15 @@ export const CommunitiesView: React.FC = () => {
     fetchInitial();
   }, [isAuthenticated]);
 
-  // 2. Fetch Channel Messages when Channel Changes
+  // 2. Fetch Channel Messages + Subscribe to Live SSE Stream when Channel Changes
   useEffect(() => {
     if (!selectedChannel) return;
+    let isCancelled = false;
+
     const fetchMsgs = async () => {
       try {
         const msgs = await api.getChannelMessages(selectedChannel.id);
+        if (isCancelled) return;
         setMessages(msgs);
         scrollToBottom();
       } catch (err) {
@@ -101,6 +104,27 @@ export const CommunitiesView: React.FC = () => {
       }
     };
     fetchMsgs();
+
+    let es: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      es = new EventSource(`/api/v1/communities/channels/${selectedChannel.id}/stream`);
+      es.addEventListener('message', (event: MessageEvent) => {
+        try {
+          const incoming = JSON.parse(event.data) as ChatMessage;
+          setMessages((prev) =>
+            prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+          );
+          scrollToBottom();
+        } catch {
+          // ignore malformed SSE event
+        }
+      });
+    }
+
+    return () => {
+      isCancelled = true;
+      es?.close();
+    };
   }, [selectedChannel]);
 
   // 3. Fetch Forum Posts when Community Changes
@@ -116,12 +140,6 @@ export const CommunitiesView: React.FC = () => {
     };
     fetchPosts();
   }, [selectedCommunity]);
-
-  const scrollToBottom = () => {
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 100);
-  };
 
   const handleToggleJoin = async (commId: string) => {
     if (!isAuthenticated) {
@@ -426,7 +444,12 @@ export const CommunitiesView: React.FC = () => {
                     </span>
                   </div>
                 </div>
-                <Badge variant="muted">Community Channel</Badge>
+                <Badge variant="outline">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Live Channel
+                  </span>
+                </Badge>
               </div>
 
               {/* Message Feed */}

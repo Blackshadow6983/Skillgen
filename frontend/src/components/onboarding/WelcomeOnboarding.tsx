@@ -9,7 +9,7 @@ interface WelcomeOnboardingProps {
 }
 
 export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({ onSelectFeature }) => {
-  const { user, selectPrimaryPurpose, completeOnboarding } = useAuth();
+  const { selectPrimaryPurpose, completeOnboarding } = useAuth();
   const [selectedCard, setSelectedCard] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 

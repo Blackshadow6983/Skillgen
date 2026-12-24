@@ -44,7 +44,18 @@ export function createApp() {
   app.use(
     helmet({
       frameguard: { action: "deny" },
-      contentSecurityPolicy: false,
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", "data:", "https:"],
+          connectSrc: ["'self'", ...settings.ALLOWED_ORIGINS, "https:"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
     })
   );
   app.use((_req, res, next) => {

@@ -1,12 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Trophy,
-  Calendar,
-  MapPin,
-  Users,
   ExternalLink,
-  PlusCircle,
-  Filter,
   Clock,
   Sparkles,
   ShieldCheck

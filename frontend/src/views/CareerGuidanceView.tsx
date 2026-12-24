@@ -18,7 +18,6 @@ import {
   GraduationCap,
   Check,
   Sparkles,
-  Filter,
   RotateCcw,
   AlertTriangle,
   FileText,
@@ -30,8 +29,7 @@ import {
   ShieldCheck,
   Landmark,
   Palette,
-  School,
-  X
+  School
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -109,7 +107,7 @@ export const CareerGuidanceView: React.FC<CareerGuidanceViewProps> = ({ initialS
   // Modals & Tabs
   const [selectedCareer, setSelectedCareer] = useState<Career | null>(null);
   const [profileTab, setProfileTab] = useState<'overview' | 'eligibility' | 'roadmap' | 'advantages'>('overview');
-  const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+  const [_isLoadingDetails, setIsLoadingDetails] = useState(false);
   const [compareList, setCompareList] = useState<Career[]>([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
 

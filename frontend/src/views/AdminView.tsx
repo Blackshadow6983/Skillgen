@@ -16,13 +16,7 @@ import {
   Edit,
   Trash2,
   ExternalLink,
-  Briefcase,
-  DollarSign,
-  Award,
-  AlertCircle,
-  Filter,
-  Check,
-  RotateCcw
+  Check
 } from 'lucide-react';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
@@ -73,7 +67,7 @@ export const AdminView: React.FC = () => {
     skills: '',
     related_careers: '',
   });
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
   // Career Management state
@@ -112,15 +106,6 @@ export const AdminView: React.FC = () => {
     exam_conducting_body: '',
     exam_level: 'National',
     exam_url: '',
-  });
-
-  // Category Modal state
-  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
-  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
-  const [categoryFormData, setCategoryFormData] = useState({
-    name: '',
-    description: '',
-    icon: 'Briefcase',
   });
 
   // Delete Confirmation Modal

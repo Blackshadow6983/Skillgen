@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ShieldCheck, RefreshCw, AlertCircle, Copy, Check } from 'lucide-react';
+import { ShieldCheck, RefreshCw } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 import { useAuth } from '../../context/AuthContext';
@@ -14,7 +14,6 @@ export const OtpVerificationModal: React.FC = () => {
   const [expiryTimer, setExpiryTimer] = useState<number>(300); // 5 minutes (300 seconds)
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isResending, setIsResending] = useState<boolean>(false);
-  const [copied, setCopied] = useState<boolean>(false);
 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 

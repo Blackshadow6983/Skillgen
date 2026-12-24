@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { LoadingState } from './components/common/LoadingState';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/layout/Navbar';
@@ -10,29 +11,39 @@ import { OtpVerificationModal } from './components/auth/OtpVerificationModal';
 import { ForgotPasswordModal } from './components/auth/ForgotPasswordModal';
 import { WelcomeOnboarding } from './components/onboarding/WelcomeOnboarding';
 
-// Views
-import { OverviewView } from './views/OverviewView';
-import { CareerGuidanceView } from './views/CareerGuidanceView';
-import { SubjectDiscoveryView } from './views/SubjectDiscoveryView';
-import { CertifiedCoursesView } from './views/CertifiedCoursesView';
-import { CommunitiesView } from './views/CommunitiesView';
-import { HackathonsView } from './views/HackathonsView';
-import { DeploymentView } from './views/DeploymentView';
-import { SavedItemsView } from './views/SavedItemsView';
-import { ProgressView } from './views/ProgressView';
-import { SettingsView } from './views/SettingsView';
-import { AdminView } from './views/AdminView';
-import { OrganizationDashboardView } from './views/OrganizationDashboardView';
-import { InstituteDashboardView } from './views/InstituteDashboardView';
-import { InteractiveLearningView } from './views/InteractiveLearningView';
-import { CreatorDiscoveryView } from './views/CreatorDiscoveryView';
-import { CreatorDashboardView } from './views/CreatorDashboardView';
-import { SkillRepositoryView } from './views/SkillRepositoryView';
-import { StudentInstitutePortalView, PublicCertificateVerifyView } from './views/StudentInstitutePortalView';
-import { ProjectStudioView } from './views/ProjectStudioView';
-import { MicroInternshipsView, PublicExperienceVerifyView } from './views/MicroInternshipsView';
-import { CvPortfolioView, PublicPortfolioView } from './views/CvPortfolioView';
-import { EmploymentReadinessView } from './views/EmploymentReadinessView';
+function lazyNamed<T extends Record<string, React.ComponentType<any>>>(
+  loader: () => Promise<T>,
+  exportName: keyof T
+) {
+  return lazy(() => loader().then((m) => ({ default: m[exportName] })));
+}
+
+// Route-level code splitting for all views
+const OverviewView = lazyNamed(() => import('./views/OverviewView'), 'OverviewView');
+const CareerGuidanceView = lazyNamed(() => import('./views/CareerGuidanceView'), 'CareerGuidanceView');
+const SubjectDiscoveryView = lazyNamed(() => import('./views/SubjectDiscoveryView'), 'SubjectDiscoveryView');
+const CertifiedCoursesView = lazyNamed(() => import('./views/CertifiedCoursesView'), 'CertifiedCoursesView');
+const CommunitiesView = lazyNamed(() => import('./views/CommunitiesView'), 'CommunitiesView');
+const HackathonsView = lazyNamed(() => import('./views/HackathonsView'), 'HackathonsView');
+const DeploymentView = lazyNamed(() => import('./views/DeploymentView'), 'DeploymentView');
+const SavedItemsView = lazyNamed(() => import('./views/SavedItemsView'), 'SavedItemsView');
+const ProgressView = lazyNamed(() => import('./views/ProgressView'), 'ProgressView');
+const SettingsView = lazyNamed(() => import('./views/SettingsView'), 'SettingsView');
+const AdminView = lazyNamed(() => import('./views/AdminView'), 'AdminView');
+const OrganizationDashboardView = lazyNamed(() => import('./views/OrganizationDashboardView'), 'OrganizationDashboardView');
+const InstituteDashboardView = lazyNamed(() => import('./views/InstituteDashboardView'), 'InstituteDashboardView');
+const InteractiveLearningView = lazyNamed(() => import('./views/InteractiveLearningView'), 'InteractiveLearningView');
+const CreatorDiscoveryView = lazyNamed(() => import('./views/CreatorDiscoveryView'), 'CreatorDiscoveryView');
+const CreatorDashboardView = lazyNamed(() => import('./views/CreatorDashboardView'), 'CreatorDashboardView');
+const SkillRepositoryView = lazyNamed(() => import('./views/SkillRepositoryView'), 'SkillRepositoryView');
+const StudentInstitutePortalView = lazyNamed(() => import('./views/StudentInstitutePortalView'), 'StudentInstitutePortalView');
+const PublicCertificateVerifyView = lazyNamed(() => import('./views/StudentInstitutePortalView'), 'PublicCertificateVerifyView');
+const ProjectStudioView = lazyNamed(() => import('./views/ProjectStudioView'), 'ProjectStudioView');
+const MicroInternshipsView = lazyNamed(() => import('./views/MicroInternshipsView'), 'MicroInternshipsView');
+const PublicExperienceVerifyView = lazyNamed(() => import('./views/MicroInternshipsView'), 'PublicExperienceVerifyView');
+const CvPortfolioView = lazyNamed(() => import('./views/CvPortfolioView'), 'CvPortfolioView');
+const PublicPortfolioView = lazyNamed(() => import('./views/CvPortfolioView'), 'PublicPortfolioView');
+const EmploymentReadinessView = lazyNamed(() => import('./views/EmploymentReadinessView'), 'EmploymentReadinessView');
 
 const MainLayout: React.FC = () => {
   const { user, isAuthenticated, openAuthModal, activeWorkspace, setActiveWorkspace } = useAuth();
@@ -214,37 +225,43 @@ const MainLayout: React.FC = () => {
 
   if (portfolioUsername) {
     return (
-      <PublicPortfolioView
-        username={portfolioUsername}
-        onClose={() => {
-          setPortfolioUsername(null);
-          window.history.replaceState({}, '', window.location.pathname);
-        }}
-      />
+      <Suspense fallback={<LoadingState />}>
+        <PublicPortfolioView
+          username={portfolioUsername}
+          onClose={() => {
+            setPortfolioUsername(null);
+            window.history.replaceState({}, '', window.location.pathname);
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (expVerifyCode) {
     return (
-      <PublicExperienceVerifyView
-        certificateCode={expVerifyCode}
-        onClose={() => {
-          setExpVerifyCode(null);
-          window.history.replaceState({}, '', window.location.pathname);
-        }}
-      />
+      <Suspense fallback={<LoadingState />}>
+        <PublicExperienceVerifyView
+          certificateCode={expVerifyCode}
+          onClose={() => {
+            setExpVerifyCode(null);
+            window.history.replaceState({}, '', window.location.pathname);
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (certVerifyCode) {
     return (
-      <PublicCertificateVerifyView
-        verificationCode={certVerifyCode}
-        onClose={() => {
-          setCertVerifyCode(null);
-          window.history.replaceState({}, '', window.location.pathname);
-        }}
-      />
+      <Suspense fallback={<LoadingState />}>
+        <PublicCertificateVerifyView
+          verificationCode={certVerifyCode}
+          onClose={() => {
+            setCertVerifyCode(null);
+            window.history.replaceState({}, '', window.location.pathname);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -271,7 +288,9 @@ const MainLayout: React.FC = () => {
         )}
 
         <main className="flex-1 min-w-0 overflow-x-hidden min-h-[calc(100vh-56px)]">
-          {renderCurrentView()}
+          <Suspense fallback={<LoadingState />}>
+            {renderCurrentView()}
+          </Suspense>
         </main>
       </div>
 

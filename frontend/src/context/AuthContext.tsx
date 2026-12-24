@@ -58,7 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const userData = await api.getMe();
       setUser(userData);
       setActiveWorkspace(defaultWorkspaceForUser(userData));
-    } catch (err) {
+    } catch {
       console.warn('Session expired or invalid, logging out.');
       api.setToken(null);
       setUser(null);

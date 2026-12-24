@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { Router } from "express";
 import { z } from "zod";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
@@ -7,6 +8,8 @@ import { parseBody } from "../middleware/validate.js";
 import { buildCommunityOut } from "../serializers/index.js";
 
 const router = Router();
+const channelEmitter = new EventEmitter();
+channelEmitter.setMaxListeners(200);
 
 const MessageCreateSchema = z.object({
   channel_id: z.string().optional().nullable(),
@@ -116,9 +119,16 @@ router.post(
 router.get(
   "/channels/:channelId/messages",
   asyncHandler(async (req, res) => {
-    const limit = Number(req.query.limit || 50);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+    const afterRaw = req.query.after as string | undefined;
+    const afterDate = afterRaw ? new Date(afterRaw) : null;
+    const hasValidAfter = afterDate !== null && !Number.isNaN(afterDate.getTime());
+
     const messages = await prisma.community_messages.findMany({
-      where: { channel_id: req.params.channelId },
+      where: {
+        channel_id: req.params.channelId,
+        ...(hasValidAfter ? { created_at: { gt: afterDate! } } : {}),
+      },
       orderBy: { created_at: "asc" },
       take: limit,
       include: { users: { include: { user_profiles: true } } },
@@ -145,6 +155,32 @@ router.get(
     );
   })
 );
+
+router.get("/channels/:channelId/stream", (req, res) => {
+  const channelId = req.params.channelId;
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+
+  res.write(`event: connected\ndata: ${JSON.stringify({ channel_id: channelId })}\n\n`);
+
+  const onMessage = (payload: unknown) => {
+    res.write(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
+  };
+  const eventName = `channel:${channelId}`;
+  channelEmitter.on(eventName, onMessage);
+
+  const heartbeat = setInterval(() => {
+    res.write(": keepalive\n\n");
+  }, 25_000);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    channelEmitter.off(eventName, onMessage);
+    res.end();
+  });
+});
 
 router.post(
   "/channels/:channelId/messages",
@@ -211,7 +247,7 @@ router.post(
       });
     }
 
-    res.json({
+    const outMsg = {
       id: msg.id,
       channel_id: msg.channel_id,
       user_id: msg.user_id,
@@ -225,7 +261,9 @@ router.post(
       is_pinned: false,
       created_at: msg.created_at,
       parent_id: msg.parent_id ?? null,
-    });
+    };
+    channelEmitter.emit(`channel:${channelId}`, outMsg);
+    res.json(outMsg);
   })
 );
 
