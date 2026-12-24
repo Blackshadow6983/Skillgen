@@ -1,0 +1,2045 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model academic_subjects {
+  id                      String                    @id @default(uuid()) @db.VarChar(36)
+  stream_id               String                    @db.VarChar(36)
+  name                    String                    @db.VarChar(150)
+  code                    String                    @db.VarChar(50)
+  description             String?
+  category                String?                   @db.VarChar(100)
+  education_streams       education_streams         @relation(fields: [stream_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  career_subject_mappings career_subject_mappings[]
+  user_subject_interests  user_subject_interests[]
+
+  @@unique([stream_id, code], map: "uix_stream_subject_code")
+}
+
+model admin_access_attempts {
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  ip_address         String   @db.VarChar(64)
+  email              String   @db.VarChar(255)
+  identity_attempted String?  @db.VarChar(64)
+  succeeded          Boolean
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([email], map: "ix_admin_access_attempts_email")
+  @@index([ip_address], map: "ix_admin_access_attempts_ip_address")
+}
+
+model admin_audit_logs {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  admin_user_id String   @db.VarChar(36)
+  action        String   @db.VarChar(100)
+  target_type   String   @db.VarChar(60)
+  target_id     String   @db.VarChar(64)
+  details       String?
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  users         users    @relation(fields: [admin_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([action], map: "ix_admin_audit_logs_action")
+  @@index([admin_user_id], map: "ix_admin_audit_logs_admin_user_id")
+}
+
+model admin_identities {
+  id                  String    @id @default(uuid()) @db.VarChar(36)
+  identity_name       String    @unique(map: "ix_admin_identities_identity_name") @db.VarChar(64)
+  is_active           Boolean
+  one_time_token_hash String?   @db.VarChar(255)
+  created_by_user_id  String?   @db.VarChar(36)
+  revoked_by_user_id  String?   @db.VarChar(36)
+  revoked_at          DateTime? @db.Timestamptz(6)
+  created_at          DateTime @default(now())  @db.Timestamptz(6)
+}
+
+model admin_permissions {
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  user_id            String   @unique(map: "ix_admin_permissions_user_id") @db.VarChar(36)
+  admin_level        String   @db.VarChar(50)
+  granted_by_user_id String?  @db.VarChar(36)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @db.Timestamptz(6) @updatedAt
+  users              users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model assessment_questions {
+  id            String  @id @default(uuid()) @db.VarChar(36)
+  category      String  @db.VarChar(100)
+  question_text String
+  question_type String? @db.VarChar(50)
+  weight        Float?
+  options       Json    @db.Json
+  order_index   Int?
+}
+
+model assessment_submissions {
+  id                                                    String                @id @default(uuid()) @db.VarChar(36)
+  assessment_id                                         String                @db.VarChar(36)
+  student_user_id                                       String                @db.VarChar(36)
+  quiz_attempt_id                                       String?               @db.VarChar(36)
+  submission_url                                        String?               @db.VarChar(500)
+  submission_notes                                      String?
+  score                                                 Float?
+  feedback                                              String?
+  status                                                String                @db.VarChar(32)
+  graded_by_user_id                                     String?               @db.VarChar(36)
+  submitted_at                                          DateTime @default(now())              @db.Timestamptz(6)
+  graded_at                                             DateTime?             @db.Timestamptz(6)
+  institute_assessments                                 institute_assessments @relation(fields: [assessment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_assessment_submissions_graded_by_user_idTousers users?                @relation("assessment_submissions_graded_by_user_idTousers", fields: [graded_by_user_id], references: [id], onUpdate: NoAction)
+  quiz_attempts                                         quiz_attempts?        @relation(fields: [quiz_attempt_id], references: [id], onUpdate: NoAction)
+  users_assessment_submissions_student_user_idTousers   users                 @relation("assessment_submissions_student_user_idTousers", fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([assessment_id, student_user_id], map: "uq_assessment_student_submission")
+  @@index([assessment_id], map: "ix_assessment_submissions_assessment_id")
+  @@index([student_user_id], map: "ix_assessment_submissions_student_user_id")
+}
+
+model assignment_applications {
+  id                   String            @id @default(uuid()) @db.VarChar(36)
+  assignment_id        String            @db.VarChar(36)
+  student_user_id      String            @db.VarChar(36)
+  statement            String
+  relevant_skills      Json              @db.Json
+  relevant_projects    Json              @db.Json
+  education_summary    String?           @db.VarChar(255)
+  portfolio_url        String?           @db.VarChar(500)
+  certificates_summary Json              @db.Json
+  match_score          Float
+  status               String            @db.VarChar(32)
+  reviewer_notes       String?
+  applied_at           DateTime @default(now())          @db.Timestamptz(6)
+  updated_at           DateTime @default(now())          @db.Timestamptz(6) @updatedAt
+  micro_assignments    micro_assignments @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                users             @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([assignment_id, student_user_id], map: "uq_assignment_student_application")
+  @@index([assignment_id], map: "ix_assignment_applications_assignment_id")
+  @@index([status], map: "ix_assignment_applications_status")
+  @@index([student_user_id], map: "ix_assignment_applications_student_user_id")
+}
+
+model assignment_messages {
+  id                    String                 @id @default(uuid()) @db.VarChar(36)
+  assignment_id         String                 @db.VarChar(36)
+  workspace_id          String?                @db.VarChar(36)
+  sender_user_id        String                 @db.VarChar(36)
+  sender_role           String                 @db.VarChar(32)
+  message_type          String                 @db.VarChar(32)
+  content               String
+  created_at            DateTime @default(now())               @db.Timestamptz(6)
+  micro_assignments     micro_assignments      @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                 users                  @relation(fields: [sender_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignment_workspaces assignment_workspaces? @relation(fields: [workspace_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([assignment_id], map: "ix_assignment_messages_assignment_id")
+  @@index([workspace_id], map: "ix_assignment_messages_workspace_id")
+}
+
+model assignment_submissions {
+  id                                                      String                @id @default(uuid()) @db.VarChar(36)
+  workspace_id                                            String                @db.VarChar(36)
+  assignment_id                                           String                @db.VarChar(36)
+  student_user_id                                         String                @db.VarChar(36)
+  version_number                                          Int
+  submission_notes                                        String?
+  github_url                                              String?               @db.VarChar(500)
+  attachment_urls                                         Json                  @db.Json
+  status                                                  String                @db.VarChar(32)
+  performance_score                                       Float?
+  review_feedback                                         String?
+  reviewed_by_user_id                                     String?               @db.VarChar(36)
+  submitted_at                                            DateTime @default(now())              @db.Timestamptz(6)
+  reviewed_at                                             DateTime?             @db.Timestamptz(6)
+  micro_assignments                                       micro_assignments     @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_assignment_submissions_reviewed_by_user_idTousers users?                @relation("assignment_submissions_reviewed_by_user_idTousers", fields: [reviewed_by_user_id], references: [id], onUpdate: NoAction)
+  users_assignment_submissions_student_user_idTousers     users                 @relation("assignment_submissions_student_user_idTousers", fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignment_workspaces                                   assignment_workspaces @relation(fields: [workspace_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([assignment_id], map: "ix_assignment_submissions_assignment_id")
+  @@index([student_user_id], map: "ix_assignment_submissions_student_user_id")
+  @@index([workspace_id], map: "ix_assignment_submissions_workspace_id")
+}
+
+model assignment_workspaces {
+  id                     String                   @id @default(uuid()) @db.VarChar(36)
+  assignment_id          String                   @db.VarChar(36)
+  organization_id        String                   @db.VarChar(36)
+  student_user_id        String                   @db.VarChar(36)
+  supervisor_name        String?                  @db.VarChar(150)
+  supervisor_email       String?                  @db.VarChar(255)
+  instructions           String?
+  task_checklist         Json                     @db.Json
+  status                 String                   @db.VarChar(32)
+  started_at             DateTime @default(now())                 @db.Timestamptz(6)
+  completed_at           DateTime?                @db.Timestamptz(6)
+  assignment_messages    assignment_messages[]
+  assignment_submissions assignment_submissions[]
+  micro_assignments      micro_assignments        @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organizations          organizations            @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                  users                    @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([assignment_id, student_user_id], map: "uq_workspace_assignment_student")
+  @@index([assignment_id], map: "ix_assignment_workspaces_assignment_id")
+  @@index([organization_id], map: "ix_assignment_workspaces_organization_id")
+  @@index([status], map: "ix_assignment_workspaces_status")
+  @@index([student_user_id], map: "ix_assignment_workspaces_student_user_id")
+}
+
+model attendance_audit_logs {
+  id                   String             @id @default(uuid()) @db.VarChar(36)
+  attendance_record_id String             @db.VarChar(36)
+  institute_id         String             @db.VarChar(36)
+  actor_user_id        String             @db.VarChar(36)
+  previous_status      String?            @db.VarChar(32)
+  new_status           String             @db.VarChar(32)
+  reason               String
+  created_at           DateTime @default(now())           @db.Timestamptz(6)
+  users                users              @relation(fields: [actor_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  attendance_records   attendance_records @relation(fields: [attendance_record_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institutes           institutes         @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([attendance_record_id], map: "ix_attendance_audit_logs_attendance_record_id")
+  @@index([institute_id], map: "ix_attendance_audit_logs_institute_id")
+}
+
+model attendance_records {
+  id                                                String                  @id @default(uuid()) @db.VarChar(36)
+  session_id                                        String                  @db.VarChar(36)
+  institute_id                                      String                  @db.VarChar(36)
+  batch_id                                          String                  @db.VarChar(36)
+  student_user_id                                   String                  @db.VarChar(36)
+  status                                            String                  @db.VarChar(32)
+  marked_via                                        String                  @db.VarChar(32)
+  marked_by_user_id                                 String?                 @db.VarChar(36)
+  marked_at                                         DateTime @default(now())                @db.Timestamptz(6)
+  notes                                             String?
+  attendance_audit_logs                             attendance_audit_logs[]
+  institute_batches                                 institute_batches       @relation(fields: [batch_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institutes                                        institutes              @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_attendance_records_marked_by_user_idTousers users?                  @relation("attendance_records_marked_by_user_idTousers", fields: [marked_by_user_id], references: [id], onUpdate: NoAction)
+  attendance_sessions                               attendance_sessions     @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_attendance_records_student_user_idTousers   users                   @relation("attendance_records_student_user_idTousers", fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([session_id, student_user_id], map: "uq_attendance_session_student")
+  @@index([batch_id], map: "ix_attendance_records_batch_id")
+  @@index([institute_id], map: "ix_attendance_records_institute_id")
+  @@index([session_id], map: "ix_attendance_records_session_id")
+  @@index([student_user_id], map: "ix_attendance_records_student_user_id")
+}
+
+model attendance_sessions {
+  id                   String               @id @default(uuid()) @db.VarChar(36)
+  institute_id         String               @db.VarChar(36)
+  programme_id         String               @db.VarChar(36)
+  batch_id             String               @db.VarChar(36)
+  created_by_user_id   String               @db.VarChar(36)
+  session_title        String               @db.VarChar(200)
+  session_date         DateTime @default(now())             @db.Timestamptz(6)
+  qr_token             String               @unique(map: "ix_attendance_sessions_qr_token") @db.VarChar(128)
+  token_expires_at     DateTime             @db.Timestamptz(6)
+  is_active            Boolean
+  created_at           DateTime @default(now())             @db.Timestamptz(6)
+  attendance_records   attendance_records[]
+  institute_batches    institute_batches    @relation(fields: [batch_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                users                @relation(fields: [created_by_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institutes           institutes           @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_programmes institute_programmes @relation(fields: [programme_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([batch_id], map: "ix_attendance_sessions_batch_id")
+  @@index([institute_id], map: "ix_attendance_sessions_institute_id")
+  @@index([programme_id], map: "ix_attendance_sessions_programme_id")
+  @@index([session_date], map: "ix_attendance_sessions_session_date")
+}
+
+model batch_enrollments {
+  id                   String               @id @default(uuid()) @db.VarChar(36)
+  institute_id         String               @db.VarChar(36)
+  programme_id         String               @db.VarChar(36)
+  batch_id             String               @db.VarChar(36)
+  student_user_id      String               @db.VarChar(36)
+  roll_number          String?              @db.VarChar(64)
+  status               String               @db.VarChar(32)
+  consent_granted      Boolean
+  consent_granted_at   DateTime?            @db.Timestamptz(6)
+  enrolled_at          DateTime @default(now())             @db.Timestamptz(6)
+  updated_at           DateTime @default(now())             @db.Timestamptz(6) @updatedAt
+  institute_batches    institute_batches    @relation(fields: [batch_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institutes           institutes           @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_programmes institute_programmes @relation(fields: [programme_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                users                @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([batch_id, student_user_id], map: "uq_batch_student_enrollment")
+  @@index([batch_id], map: "ix_batch_enrollments_batch_id")
+  @@index([institute_id], map: "ix_batch_enrollments_institute_id")
+  @@index([programme_id], map: "ix_batch_enrollments_programme_id")
+  @@index([status], map: "ix_batch_enrollments_status")
+  @@index([student_user_id], map: "ix_batch_enrollments_student_user_id")
+}
+
+model career_assessments {
+  id                     String                   @id @default(uuid()) @db.VarChar(36)
+  user_id                String                   @db.VarChar(36)
+  responses              Json                     @db.Json
+  completed_at           DateTime                 @default(now()) @db.Timestamptz(6)
+  users                  users                    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  career_recommendations career_recommendations[]
+
+  @@index([user_id], map: "ix_career_assessments_user_id")
+}
+
+model career_categories {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  name        String    @unique(map: "ix_career_categories_name") @db.VarChar(100)
+  description String?
+  icon        String?   @db.VarChar(50)
+  careers     careers[]
+}
+
+model career_courses {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  career_id    String   @db.VarChar(36)
+  course_title String   @db.VarChar(200)
+  provider     String   @db.VarChar(150)
+  url          String?  @db.VarChar(255)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  careers      careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([career_id], map: "ix_career_courses_career_id")
+}
+
+model career_exams {
+  id              String   @id @default(uuid()) @db.VarChar(36)
+  career_id       String   @db.VarChar(36)
+  exam_name       String   @db.VarChar(150)
+  conducting_body String?  @db.VarChar(150)
+  exam_level      String   @db.VarChar(50)
+  official_url    String?  @db.VarChar(255)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  careers         careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([career_id], map: "ix_career_exams_career_id")
+  @@index([exam_name], map: "ix_career_exams_exam_name")
+}
+
+model career_qualifications {
+  id                  String   @id @default(uuid()) @db.VarChar(36)
+  career_id           String   @db.VarChar(36)
+  qualification_title String   @db.VarChar(200)
+  education_level     String   @db.VarChar(100)
+  is_mandatory        Boolean
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  careers             careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([career_id], map: "ix_career_qualifications_career_id")
+}
+
+model career_recommendations {
+  id                 String              @id @default(uuid()) @db.VarChar(36)
+  assessment_id      String?             @db.VarChar(36)
+  user_id            String              @db.VarChar(36)
+  career_id          String              @db.VarChar(36)
+  match_percentage   Float
+  why_matched        String
+  saved              Boolean
+  matching_traits    Json                @db.Json
+  skills_acquired    Json                @db.Json
+  skills_to_develop  Json                @db.Json
+  matched_subjects   Json                @db.Json
+  created_at         DateTime @default(now())            @db.Timestamptz(6)
+  career_assessments career_assessments? @relation(fields: [assessment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  careers            careers             @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users              users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([assessment_id], map: "ix_career_recommendations_assessment_id")
+  @@index([career_id], map: "ix_career_recommendations_career_id")
+  @@index([user_id], map: "ix_career_recommendations_user_id")
+}
+
+model career_related_roles {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  career_id  String   @db.VarChar(36)
+  role_title String   @db.VarChar(150)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  careers    careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([career_id], map: "ix_career_related_roles_career_id")
+}
+
+model career_roadmaps {
+  id                       String                    @id @default(uuid()) @db.VarChar(36)
+  student_user_id          String                    @db.VarChar(36)
+  target_role              String                    @db.VarChar(200)
+  opportunity_id           String?                   @db.VarChar(36)
+  readiness_score          Float
+  steps                    Json                      @db.Json
+  created_at               DateTime @default(now())                  @db.Timestamptz(6)
+  updated_at               DateTime @default(now())                  @db.Timestamptz(6) @updatedAt
+  employment_opportunities employment_opportunities? @relation(fields: [opportunity_id], references: [id], onUpdate: NoAction)
+  users                    users                     @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([student_user_id], map: "ix_career_roadmaps_student_user_id")
+}
+
+model career_skills {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  career_id  String   @db.VarChar(36)
+  skill_name String   @db.VarChar(100)
+  skill_type String   @db.VarChar(50)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  careers    careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([career_id], map: "ix_career_skills_career_id")
+  @@index([skill_name], map: "ix_career_skills_skill_name")
+}
+
+model career_subject_mappings {
+  id                String            @id @default(uuid()) @db.VarChar(36)
+  career_id         String            @db.VarChar(36)
+  subject_id        String            @db.VarChar(36)
+  weight            Float
+  importance        String?           @db.VarChar(50)
+  careers           careers           @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  academic_subjects academic_subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([career_id, subject_id], map: "uix_career_subject")
+}
+
+model career_subjects {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  career_id    String   @db.VarChar(36)
+  subject_name String   @db.VarChar(100)
+  importance   String   @db.VarChar(50)
+  weight       Float
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  careers      careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([career_id], map: "ix_career_subjects_career_id")
+  @@index([subject_name], map: "ix_career_subjects_subject_name")
+}
+
+model careers {
+  id                         String                    @id @default(uuid()) @db.VarChar(36)
+  category_id                String?                   @db.VarChar(36)
+  title                      String                    @unique(map: "ix_careers_title") @db.VarChar(150)
+  slug                       String?                   @db.VarChar(150)
+  description                String
+  sector                     String                    @db.VarChar(50)
+  work_type                  String                    @db.VarChar(50)
+  minimum_education          String                    @db.VarChar(100)
+  demand_level               String                    @db.VarChar(50)
+  is_government              Boolean
+  official_website           String?                   @db.VarChar(255)
+  starting_salary            String                    @db.VarChar(100)
+  experienced_salary         String                    @db.VarChar(100)
+  average_salary             String                    @db.VarChar(100)
+  responsibilities           Json                      @db.Json
+  required_skills            Json                      @db.Json
+  educational_qualifications Json                      @db.Json
+  eligibility_criteria       Json                      @db.Json
+  advantages                 Json                      @db.Json
+  challenges                 Json                      @db.Json
+  roadmap                    Json                      @db.Json
+  future_opportunities       Json                      @db.Json
+  related_professions        Json                      @db.Json
+  created_at                 DateTime @default(now())                  @db.Timestamptz(6)
+  updated_at                 DateTime @default(now())                  @db.Timestamptz(6) @updatedAt
+  career_courses             career_courses[]
+  career_exams               career_exams[]
+  career_qualifications      career_qualifications[]
+  career_recommendations     career_recommendations[]
+  career_related_roles       career_related_roles[]
+  career_skills              career_skills[]
+  career_subject_mappings    career_subject_mappings[]
+  career_subjects            career_subjects[]
+  career_categories          career_categories?        @relation(fields: [category_id], references: [id], onUpdate: NoAction)
+  user_saved_careers         user_saved_careers[]
+
+  @@index([category_id], map: "ix_careers_category_id")
+  @@index([demand_level], map: "ix_careers_demand_level")
+  @@index([is_government], map: "ix_careers_is_government")
+  @@index([minimum_education], map: "ix_careers_minimum_education")
+  @@index([sector], map: "ix_careers_sector")
+  @@index([slug], map: "ix_careers_slug")
+  @@index([work_type], map: "ix_careers_work_type")
+}
+
+model cc_applications {
+  id                   String    @id @default(uuid()) @db.VarChar(36)
+  user_id              String?   @db.VarChar(36)
+  full_name            String    @db.VarChar(150)
+  email                String    @db.VarChar(255)
+  mobile_number        String    @db.VarChar(30)
+  profile_photo_url    String?   @db.VarChar(500)
+  youtube_channel_url  String    @db.VarChar(500)
+  youtube_channel_id   String?   @db.VarChar(100)
+  youtube_channel_name String    @db.VarChar(200)
+  channel_description  String
+  claimed_total_views  Int
+  verified_total_views Int?
+  youtube_api_verified Boolean
+  ownership_verified   Boolean
+  verification_code    String    @db.VarChar(64)
+  content_category     String    @db.VarChar(100)
+  motivation           String
+  email_otp_verified   Boolean
+  email_otp_hash       String?   @db.VarChar(255)
+  email_otp_expires_at DateTime? @db.Timestamptz(6)
+  status               String    @db.VarChar(50)
+  rejection_reason     String?
+  admin_notes          String?
+  reviewed_by          String?   @db.VarChar(36)
+  reviewed_at          DateTime? @db.Timestamptz(6)
+  created_at           DateTime @default(now())  @db.Timestamptz(6)
+  updated_at           DateTime @default(now())  @db.Timestamptz(6) @updatedAt
+  users                users?    @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+
+  @@index([email], map: "ix_cc_applications_email")
+  @@index([status], map: "ix_cc_applications_status")
+  @@index([user_id], map: "ix_cc_applications_user_id")
+  @@index([youtube_channel_id], map: "ix_cc_applications_youtube_channel_id")
+}
+
+model communities {
+  id                 String               @id @default(uuid()) @db.VarChar(36)
+  name               String               @unique @db.VarChar(150)
+  slug               String               @unique(map: "ix_communities_slug") @db.VarChar(150)
+  description        String
+  category           String               @db.VarChar(100)
+  logo_url           String?              @db.VarChar(500)
+  banner_url         String?              @db.VarChar(500)
+  member_count       Int
+  is_official        Boolean
+  created_at         DateTime @default(now())             @db.Timestamptz(6)
+  community_channels community_channels[]
+  community_members  community_members[]
+  community_posts    community_posts[]
+}
+
+model community_channels {
+  id                 String               @id @default(uuid()) @db.VarChar(36)
+  community_id       String               @db.VarChar(36)
+  name               String               @db.VarChar(100)
+  channel_type       String               @db.VarChar(50)
+  description        String?              @db.VarChar(255)
+  is_private         Boolean
+  created_at         DateTime @default(now())             @db.Timestamptz(6)
+  communities        communities          @relation(fields: [community_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  community_messages community_messages[]
+
+  @@unique([community_id, name], map: "uix_community_channel_name")
+}
+
+model community_comments {
+  id              String          @id @default(uuid()) @db.VarChar(36)
+  post_id         String          @db.VarChar(36)
+  user_id         String          @db.VarChar(36)
+  content         String
+  upvotes         Int
+  is_best_answer  Boolean
+  created_at      DateTime @default(now())        @db.Timestamptz(6)
+  community_posts community_posts @relation(fields: [post_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users           users           @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model community_members {
+  id           String      @id @default(uuid()) @db.VarChar(36)
+  community_id String      @db.VarChar(36)
+  user_id      String      @db.VarChar(36)
+  role         String      @db.VarChar(50)
+  joined_at    DateTime @default(now())    @db.Timestamptz(6)
+  communities  communities @relation(fields: [community_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users        users       @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([community_id, user_id], map: "uix_community_member")
+}
+
+model community_messages {
+  id                       String               @id @default(uuid()) @db.VarChar(36)
+  channel_id               String               @db.VarChar(36)
+  user_id                  String               @db.VarChar(36)
+  parent_id                String?              @db.VarChar(36)
+  message_text             String
+  code_snippet             String?
+  code_language            String?              @db.VarChar(50)
+  attachments              Json                 @db.Json
+  reactions                Json                 @db.Json
+  is_pinned                Boolean
+  created_at               DateTime @default(now())             @db.Timestamptz(6)
+  community_channels       community_channels   @relation(fields: [channel_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  community_messages       community_messages?  @relation("community_messagesTocommunity_messages", fields: [parent_id], references: [id], onUpdate: NoAction)
+  other_community_messages community_messages[] @relation("community_messagesTocommunity_messages")
+  users                    users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model community_posts {
+  id                 String               @id @default(uuid()) @db.VarChar(36)
+  community_id       String               @db.VarChar(36)
+  user_id            String               @db.VarChar(36)
+  title              String               @db.VarChar(255)
+  content            String
+  category           String?              @db.VarChar(100)
+  tags               Json                 @db.Json
+  upvotes            Int
+  is_solved          Boolean
+  best_answer_id     String?              @db.VarChar(36)
+  created_at         DateTime @default(now())             @db.Timestamptz(6)
+  is_pinned          Boolean              @default(false)
+  is_locked          Boolean              @default(false)
+  community_comments community_comments[]
+  communities        communities          @relation(fields: [community_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users              users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model content_reports {
+  id               String   @id @default(uuid()) @db.VarChar(36)
+  reporter_user_id String   @db.VarChar(36)
+  target_type      String   @db.VarChar(50)
+  target_id        String   @db.VarChar(36)
+  reason           String
+  status           String   @db.VarChar(50)
+  admin_notes      String?
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  users            users    @relation(fields: [reporter_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([reporter_user_id], map: "ix_content_reports_reporter_user_id")
+  @@index([target_id], map: "ix_content_reports_target_id")
+}
+
+model course_chapters {
+  id                String           @id @default(uuid()) @db.VarChar(36)
+  course_id         String           @db.VarChar(36)
+  title             String           @db.VarChar(200)
+  description       String?
+  order_index       Int
+  require_quiz_pass Boolean
+  created_at        DateTime @default(now())         @db.Timestamptz(6)
+  learning_courses  learning_courses @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  course_lessons    course_lessons[]
+  quizzes           quizzes[]
+
+  @@index([course_id], map: "ix_course_chapters_course_id")
+}
+
+model course_enrollments {
+  id                  String           @id @default(uuid()) @db.VarChar(36)
+  user_id             String           @db.VarChar(36)
+  course_id           String           @db.VarChar(36)
+  last_lesson_id      String?          @db.VarChar(36)
+  progress_percentage Float
+  completed_at        DateTime?        @db.Timestamptz(6)
+  enrolled_at         DateTime @default(now())         @db.Timestamptz(6)
+  updated_at          DateTime @default(now())         @db.Timestamptz(6) @updatedAt
+  learning_courses    learning_courses @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users               users            @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, course_id], map: "uix_user_learning_enrollment")
+  @@index([course_id], map: "ix_course_enrollments_course_id")
+  @@index([user_id], map: "ix_course_enrollments_user_id")
+}
+
+model course_lessons {
+  id                 String               @id @default(uuid()) @db.VarChar(36)
+  chapter_id         String               @db.VarChar(36)
+  title              String               @db.VarChar(200)
+  order_index        Int
+  youtube_url        String?              @db.VarChar(500)
+  external_video_url String?              @db.VarChar(500)
+  content_markdown   String?
+  code_example       String?
+  code_language      String?              @db.VarChar(50)
+  practice_exercise  String?
+  estimated_minutes  Int
+  created_at         DateTime @default(now())             @db.Timestamptz(6)
+  course_chapters    course_chapters      @relation(fields: [chapter_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  learning_materials learning_materials[]
+  lesson_progress    lesson_progress[]
+
+  @@index([chapter_id], map: "ix_course_lessons_chapter_id")
+}
+
+model course_providers {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  name        String    @unique @db.VarChar(100)
+  slug        String    @unique @db.VarChar(100)
+  logo_url    String?   @db.VarChar(500)
+  website_url String    @db.VarChar(500)
+  description String?
+  courses     courses[]
+}
+
+model course_reviews {
+  id                String           @id @default(uuid()) @db.VarChar(36)
+  course_id         String           @db.VarChar(36)
+  user_id           String           @db.VarChar(36)
+  rating            Int
+  clarity_rating    Int
+  usefulness_rating Int
+  accuracy_rating   Int
+  comment           String?
+  is_flagged        Boolean
+  created_at        DateTime @default(now())         @db.Timestamptz(6)
+  learning_courses  learning_courses @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users             users            @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([course_id, user_id], map: "uix_user_course_review")
+  @@index([course_id], map: "ix_course_reviews_course_id")
+  @@index([user_id], map: "ix_course_reviews_user_id")
+}
+
+model courses {
+  id                    String               @id @default(uuid()) @db.VarChar(36)
+  provider_id           String               @db.VarChar(36)
+  title                 String               @db.VarChar(200)
+  description           String
+  official_url          String               @db.VarChar(500)
+  difficulty            String?              @db.VarChar(50)
+  duration              String?              @db.VarChar(50)
+  is_free               Boolean
+  price_info            String?              @db.VarChar(100)
+  certificate_available Boolean
+  course_type           String?              @db.VarChar(50)
+  skills                Json                 @db.Json
+  related_careers       Json                 @db.Json
+  rating                String?              @db.VarChar(20)
+  enrollment_count      String?              @db.VarChar(50)
+  created_at            DateTime @default(now())             @db.Timestamptz(6)
+  course_providers      course_providers     @relation(fields: [provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user_saved_courses    user_saved_courses[]
+}
+
+model creator_announcements {
+  id               String           @id @default(uuid()) @db.VarChar(36)
+  creator_id       String           @db.VarChar(36)
+  title            String           @db.VarChar(200)
+  content          String
+  created_at       DateTime @default(now())         @db.Timestamptz(6)
+  creator_profiles creator_profiles @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([creator_id], map: "ix_creator_announcements_creator_id")
+}
+
+model creator_followers {
+  id               String           @id @default(uuid()) @db.VarChar(36)
+  creator_id       String           @db.VarChar(36)
+  follower_user_id String           @db.VarChar(36)
+  created_at       DateTime @default(now())         @db.Timestamptz(6)
+  creator_profiles creator_profiles @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users            users            @relation(fields: [follower_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([creator_id, follower_user_id], map: "uix_creator_follower")
+  @@index([creator_id], map: "ix_creator_followers_creator_id")
+  @@index([follower_user_id], map: "ix_creator_followers_follower_user_id")
+}
+
+model creator_profiles {
+  id                     String                  @id @default(uuid()) @db.VarChar(36)
+  user_id                String                  @unique(map: "ix_creator_profiles_user_id") @db.VarChar(36)
+  display_name           String                  @db.VarChar(150)
+  avatar_url             String?                 @db.VarChar(500)
+  bio                    String?
+  expertise              Json                    @db.Json
+  skills                 Json                    @db.Json
+  qualifications         String?                 @db.VarChar(300)
+  social_links           Json                    @db.Json
+  is_verified            Boolean
+  verification_status    String                  @db.VarChar(50)
+  quality_score          Float
+  followers_count        Int
+  created_at             DateTime @default(now())                @db.Timestamptz(6)
+  updated_at             DateTime @default(now())                @db.Timestamptz(6) @updatedAt
+  is_suspended           Boolean                 @default(false)
+  youtube_channel_url    String?                 @db.VarChar(500)
+  youtube_channel_id     String?                 @db.VarChar(100)
+  youtube_channel_name   String?                 @db.VarChar(200)
+  verified_channel_views Int                     @default(0)
+  badges                 Json                    @default("[]") @db.Json
+  creator_announcements  creator_announcements[]
+  creator_followers      creator_followers[]
+  users                  users                   @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  creator_ratings        creator_ratings[]
+  creator_videos         creator_videos[]
+  learning_courses       learning_courses[]
+  quizzes                quizzes[]
+
+  @@index([display_name], map: "ix_creator_profiles_display_name")
+}
+
+model creator_ratings {
+  id               String           @id @default(uuid()) @db.VarChar(36)
+  creator_id       String           @db.VarChar(36)
+  user_id          String           @db.VarChar(36)
+  content_quality  Int
+  teaching_quality Int
+  explanation      Int
+  usefulness       Int
+  overall_rating   Float
+  review_text      String?
+  is_reported      Boolean
+  created_at       DateTime @default(now())         @db.Timestamptz(6)
+  creator_profiles creator_profiles @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users            users            @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([creator_id, user_id], map: "uix_creator_user_rating")
+  @@index([creator_id], map: "ix_creator_ratings_creator_id")
+  @@index([user_id], map: "ix_creator_ratings_user_id")
+}
+
+model creator_videos {
+  id                String           @id @default(uuid()) @db.VarChar(36)
+  creator_id        String           @db.VarChar(36)
+  title             String           @db.VarChar(200)
+  description       String
+  thumbnail_url     String?          @db.VarChar(500)
+  youtube_url       String           @db.VarChar(500)
+  category          String           @db.VarChar(100)
+  related_skills    Json             @db.Json
+  difficulty        String           @db.VarChar(50)
+  materials         Json             @db.Json
+  moderation_status String           @db.VarChar(50)
+  view_count        Int
+  created_at        DateTime @default(now())         @db.Timestamptz(6)
+  tags              Json             @default("[]") @db.Json
+  playlist_url      String?          @db.VarChar(500)
+  external_links    Json             @default("[]") @db.Json
+  is_draft          Boolean          @default(false)
+  skillgen_views    Int              @default(0)
+  is_featured       Boolean          @default(false)
+  creator_profiles  creator_profiles @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([category], map: "ix_creator_videos_category")
+  @@index([creator_id], map: "ix_creator_videos_creator_id")
+}
+
+model deployment_logs {
+  id            String      @id @default(uuid()) @db.VarChar(36)
+  deployment_id String      @db.VarChar(36)
+  log_text      String
+  created_at    DateTime @default(now())    @db.Timestamptz(6)
+  deployments   deployments @relation(fields: [deployment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model deployments {
+  id                     String            @id @default(uuid()) @db.VarChar(36)
+  user_id                String            @db.VarChar(36)
+  project_name           String            @db.VarChar(150)
+  repository_name        String            @db.VarChar(200)
+  branch                 String            @db.VarChar(100)
+  framework              String            @db.VarChar(100)
+  provider               String            @db.VarChar(50)
+  status                 String            @db.VarChar(50)
+  live_url               String?           @db.VarChar(500)
+  build_settings         Json              @db.Json
+  created_at             DateTime @default(now())          @db.Timestamptz(6)
+  updated_at             DateTime @default(now())          @db.Timestamptz(6) @updatedAt
+  project_id             String?           @db.VarChar(36)
+  source_type            String            @default("github") @db.VarChar(30)
+  provider_deployment_id String?           @db.VarChar(150)
+  provider_project_id    String?           @db.VarChar(150)
+  provider_inspector_url String?           @db.VarChar(500)
+  error_message          String?
+  deployment_logs        deployment_logs[]
+  users                  users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model education_streams {
+  id                String              @id @default(uuid()) @db.VarChar(36)
+  name              String              @unique @db.VarChar(150)
+  code              String              @unique @db.VarChar(50)
+  description       String?
+  academic_subjects academic_subjects[]
+}
+
+model email_verifications {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  email        String   @db.VarChar(255)
+  otp_hash     String   @db.VarChar(255)
+  attempts     Int
+  max_attempts Int
+  is_used      Boolean
+  expires_at   DateTime @db.Timestamptz(6)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([email], map: "ix_email_verifications_email")
+}
+
+model employment_opportunities {
+  id                       String                     @id @default(uuid()) @db.VarChar(36)
+  organization_id          String?                    @db.VarChar(36)
+  title                    String                     @db.VarChar(200)
+  organization_name        String                     @db.VarChar(200)
+  description              String
+  opportunity_type         String                     @db.VarChar(60)
+  required_skills          Json                       @db.Json
+  preferred_skills         Json                       @db.Json
+  education_requirement    String                     @db.VarChar(100)
+  experience_requirement   String                     @db.VarChar(100)
+  location                 String                     @db.VarChar(150)
+  is_remote                Boolean
+  compensation_text        String?                    @db.VarChar(150)
+  application_deadline     DateTime?                  @db.Timestamptz(6)
+  external_apply_url       String?                    @db.VarChar(500)
+  source_name              String                     @db.VarChar(120)
+  is_demonstration         Boolean
+  last_verified_at         DateTime @default(now())                   @db.Timestamptz(6)
+  is_active                Boolean
+  created_at               DateTime @default(now())                   @db.Timestamptz(6)
+  is_featured              Boolean                    @default(false)
+  career_roadmaps          career_roadmaps[]
+  organizations            organizations?             @relation(fields: [organization_id], references: [id], onUpdate: NoAction)
+  opportunity_applications opportunity_applications[]
+  saved_opportunities      saved_opportunities[]
+
+  @@index([is_active], map: "ix_employment_opportunities_is_active")
+  @@index([opportunity_type], map: "ix_employment_opportunities_opportunity_type")
+  @@index([organization_id], map: "ix_employment_opportunities_organization_id")
+  @@index([title], map: "ix_employment_opportunities_title")
+}
+
+model github_accounts {
+  id               String   @id @default(uuid()) @db.VarChar(36)
+  user_id          String   @unique @db.VarChar(36)
+  github_username  String   @db.VarChar(100)
+  avatar_url       String?  @db.VarChar(500)
+  access_token_enc String
+  connected_at     DateTime @default(now()) @db.Timestamptz(6)
+  users            users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model hackathon_teams {
+  id           String     @id @default(uuid()) @db.VarChar(36)
+  hackathon_id String     @db.VarChar(36)
+  leader_id    String     @db.VarChar(36)
+  team_name    String     @db.VarChar(150)
+  description  String
+  roles_needed Json       @db.Json
+  contact_info String     @db.VarChar(200)
+  created_at   DateTime @default(now())   @db.Timestamptz(6)
+  hackathons   hackathons @relation(fields: [hackathon_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users        users      @relation(fields: [leader_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model hackathons {
+  id                    String            @id @default(uuid()) @db.VarChar(36)
+  title                 String            @db.VarChar(200)
+  organizer             String            @db.VarChar(150)
+  description           String
+  logo_url              String?           @db.VarChar(500)
+  banner_url            String?           @db.VarChar(500)
+  official_url          String            @db.VarChar(500)
+  status                String            @db.VarChar(50)
+  mode                  String            @db.VarChar(50)
+  location              String?           @db.VarChar(150)
+  start_date            DateTime          @db.Timestamptz(6)
+  end_date              DateTime          @db.Timestamptz(6)
+  registration_deadline DateTime          @db.Timestamptz(6)
+  eligibility           String?           @db.VarChar(150)
+  prize_pool            String?           @db.VarChar(100)
+  category              String?           @db.VarChar(100)
+  tags                  Json              @db.Json
+  created_at            DateTime @default(now())          @db.Timestamptz(6)
+  hackathon_teams       hackathon_teams[]
+}
+
+model hosting_connections {
+  id                String   @id @default(uuid()) @db.VarChar(36)
+  user_id           String   @db.VarChar(36)
+  provider          String   @db.VarChar(50)
+  provider_username String?  @db.VarChar(150)
+  provider_team_id  String?  @db.VarChar(150)
+  access_token_enc  String
+  connected_at      DateTime @default(now()) @db.Timestamptz(6)
+  users             users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, provider], map: "uq_hosting_user_provider")
+  @@index([user_id], map: "ix_hosting_connections_user_id")
+}
+
+model institute_assessments {
+  id                     String                   @id @default(uuid()) @db.VarChar(36)
+  institute_id           String                   @db.VarChar(36)
+  programme_id           String                   @db.VarChar(36)
+  batch_id               String?                  @db.VarChar(36)
+  quiz_id                String?                  @db.VarChar(36)
+  created_by_user_id     String                   @db.VarChar(36)
+  title                  String                   @db.VarChar(200)
+  assessment_type        String                   @db.VarChar(32)
+  description            String?
+  skills_evaluated       Json                     @db.Json
+  max_score              Float
+  passing_score          Float
+  due_date               DateTime?                @db.Timestamptz(6)
+  is_published           Boolean
+  created_at             DateTime @default(now())                 @db.Timestamptz(6)
+  updated_at             DateTime @default(now())                 @db.Timestamptz(6) @updatedAt
+  assessment_submissions assessment_submissions[]
+  institute_batches      institute_batches?       @relation(fields: [batch_id], references: [id], onUpdate: NoAction)
+  users                  users                    @relation(fields: [created_by_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institutes             institutes               @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_programmes   institute_programmes     @relation(fields: [programme_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  quizzes                quizzes?                 @relation(fields: [quiz_id], references: [id], onUpdate: NoAction)
+
+  @@index([batch_id], map: "ix_institute_assessments_batch_id")
+  @@index([institute_id], map: "ix_institute_assessments_institute_id")
+  @@index([programme_id], map: "ix_institute_assessments_programme_id")
+  @@index([quiz_id], map: "ix_institute_assessments_quiz_id")
+}
+
+model institute_batches {
+  id                     String                   @id @default(uuid()) @db.VarChar(36)
+  institute_id           String                   @db.VarChar(36)
+  programme_id           String                   @db.VarChar(36)
+  batch_name             String                   @db.VarChar(150)
+  batch_code             String?                  @db.VarChar(50)
+  schedule_info          String?                  @db.VarChar(255)
+  max_capacity           Int
+  start_date             DateTime?                @db.Timestamptz(6)
+  end_date               DateTime?                @db.Timestamptz(6)
+  status                 String                   @db.VarChar(32)
+  created_at             DateTime @default(now())                 @db.Timestamptz(6)
+  updated_at             DateTime @default(now())                 @db.Timestamptz(6) @updatedAt
+  attendance_records     attendance_records[]
+  attendance_sessions    attendance_sessions[]
+  batch_enrollments      batch_enrollments[]
+  institute_assessments  institute_assessments[]
+  institutes             institutes               @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_programmes   institute_programmes     @relation(fields: [programme_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_certificates institute_certificates[]
+  institute_invitations  institute_invitations[]
+  trainer_assignments    trainer_assignments[]
+
+  @@index([institute_id], map: "ix_institute_batches_institute_id")
+  @@index([programme_id], map: "ix_institute_batches_programme_id")
+  @@index([status], map: "ix_institute_batches_status")
+}
+
+model institute_certificates {
+  id                                                    String               @id @default(uuid()) @db.VarChar(36)
+  institute_id                                          String               @db.VarChar(36)
+  programme_id                                          String               @db.VarChar(36)
+  batch_id                                              String?              @db.VarChar(36)
+  student_user_id                                       String               @db.VarChar(36)
+  issued_by_user_id                                     String               @db.VarChar(36)
+  certificate_title                                     String               @db.VarChar(255)
+  verification_code                                     String               @unique(map: "ix_institute_certificates_verification_code") @db.VarChar(64)
+  skills_certified                                      Json                 @db.Json
+  grade_or_score                                        String?              @db.VarChar(64)
+  status                                                String               @db.VarChar(32)
+  issued_at                                             DateTime @default(now())             @db.Timestamptz(6)
+  revoked_at                                            DateTime?            @db.Timestamptz(6)
+  revoke_reason                                         String?
+  institute_batches                                     institute_batches?   @relation(fields: [batch_id], references: [id], onUpdate: NoAction)
+  institutes                                            institutes           @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_institute_certificates_issued_by_user_idTousers users                @relation("institute_certificates_issued_by_user_idTousers", fields: [issued_by_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_programmes                                  institute_programmes @relation(fields: [programme_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_institute_certificates_student_user_idTousers   users                @relation("institute_certificates_student_user_idTousers", fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([institute_id, programme_id, student_user_id], map: "uq_institute_programme_student_cert")
+  @@index([batch_id], map: "ix_institute_certificates_batch_id")
+  @@index([institute_id], map: "ix_institute_certificates_institute_id")
+  @@index([programme_id], map: "ix_institute_certificates_programme_id")
+  @@index([student_user_id], map: "ix_institute_certificates_student_user_id")
+}
+
+model institute_invitations {
+  id                                                     String                @id @default(uuid()) @db.VarChar(36)
+  institute_id                                           String                @db.VarChar(36)
+  programme_id                                           String?               @db.VarChar(36)
+  batch_id                                               String?               @db.VarChar(36)
+  invitee_email                                          String                @db.VarChar(255)
+  invitee_role                                           String                @db.VarChar(32)
+  invite_token                                           String                @unique(map: "ix_institute_invitations_invite_token") @db.VarChar(96)
+  roll_number                                            String?               @db.VarChar(64)
+  message                                                String?
+  status                                                 String                @db.VarChar(32)
+  consent_text                                           String?
+  invited_by_user_id                                     String                @db.VarChar(36)
+  accepted_by_user_id                                    String?               @db.VarChar(36)
+  expires_at                                             DateTime              @db.Timestamptz(6)
+  responded_at                                           DateTime?             @db.Timestamptz(6)
+  created_at                                             DateTime @default(now())              @db.Timestamptz(6)
+  users_institute_invitations_accepted_by_user_idTousers users?                @relation("institute_invitations_accepted_by_user_idTousers", fields: [accepted_by_user_id], references: [id], onUpdate: NoAction)
+  institute_batches                                      institute_batches?    @relation(fields: [batch_id], references: [id], onUpdate: NoAction)
+  institutes                                             institutes            @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_institute_invitations_invited_by_user_idTousers  users                 @relation("institute_invitations_invited_by_user_idTousers", fields: [invited_by_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_programmes                                   institute_programmes? @relation(fields: [programme_id], references: [id], onUpdate: NoAction)
+
+  @@index([batch_id], map: "ix_institute_invitations_batch_id")
+  @@index([institute_id], map: "ix_institute_invitations_institute_id")
+  @@index([invitee_email], map: "ix_institute_invitations_invitee_email")
+  @@index([programme_id], map: "ix_institute_invitations_programme_id")
+  @@index([status], map: "ix_institute_invitations_status")
+}
+
+model institute_programmes {
+  id                     String                   @id @default(uuid()) @db.VarChar(36)
+  institute_id           String                   @db.VarChar(36)
+  title                  String                   @db.VarChar(200)
+  code                   String?                  @db.VarChar(50)
+  description            String?
+  duration_weeks         Int
+  start_date             DateTime?                @db.Timestamptz(6)
+  end_date               DateTime?                @db.Timestamptz(6)
+  eligibility            String?
+  objectives             Json                     @db.Json
+  skills_covered         Json                     @db.Json
+  status                 String                   @db.VarChar(32)
+  created_at             DateTime @default(now())                 @db.Timestamptz(6)
+  updated_at             DateTime @default(now())                 @db.Timestamptz(6) @updatedAt
+  attendance_sessions    attendance_sessions[]
+  batch_enrollments      batch_enrollments[]
+  institute_assessments  institute_assessments[]
+  institute_batches      institute_batches[]
+  institute_certificates institute_certificates[]
+  institute_invitations  institute_invitations[]
+  institutes             institutes               @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  programme_courses      programme_courses[]
+  trainer_assignments    trainer_assignments[]
+
+  @@index([institute_id], map: "ix_institute_programmes_institute_id")
+  @@index([status], map: "ix_institute_programmes_status")
+  @@index([title], map: "ix_institute_programmes_title")
+}
+
+model institute_trainers {
+  id                  String                @id @default(uuid()) @db.VarChar(36)
+  institute_id        String                @db.VarChar(36)
+  user_id             String?               @db.VarChar(36)
+  email               String                @db.VarChar(255)
+  full_name           String                @db.VarChar(150)
+  specialization      String?               @db.VarChar(200)
+  bio                 String?
+  status              String                @db.VarChar(32)
+  created_at          DateTime @default(now())              @db.Timestamptz(6)
+  updated_at          DateTime @default(now())              @db.Timestamptz(6) @updatedAt
+  institutes          institutes            @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users               users?                @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+  trainer_assignments trainer_assignments[]
+
+  @@unique([institute_id, email], map: "uq_institute_trainer_email")
+  @@index([email], map: "ix_institute_trainers_email")
+  @@index([institute_id], map: "ix_institute_trainers_institute_id")
+  @@index([user_id], map: "ix_institute_trainers_user_id")
+}
+
+model institutes {
+  id                     String                   @id @default(uuid()) @db.VarChar(36)
+  user_id                String                   @unique(map: "ix_institutes_user_id") @db.VarChar(36)
+  institute_name         String                   @db.VarChar(200)
+  institute_type         String                   @db.VarChar(100)
+  accreditation          String?                  @db.VarChar(150)
+  website                String?                  @db.VarChar(255)
+  city_state             String?                  @db.VarChar(150)
+  description            String?
+  is_verified            Boolean
+  verification_status    String                   @db.VarChar(50)
+  created_at             DateTime @default(now())                 @db.Timestamptz(6)
+  updated_at             DateTime @default(now())                 @db.Timestamptz(6) @updatedAt
+  logo_url               String?                  @db.VarChar(500)
+  address                String?
+  contact_email          String?                  @db.VarChar(255)
+  contact_phone          String?                  @db.VarChar(64)
+  infrastructure_info    String?
+  attendance_audit_logs  attendance_audit_logs[]
+  attendance_records     attendance_records[]
+  attendance_sessions    attendance_sessions[]
+  batch_enrollments      batch_enrollments[]
+  institute_assessments  institute_assessments[]
+  institute_batches      institute_batches[]
+  institute_certificates institute_certificates[]
+  institute_invitations  institute_invitations[]
+  institute_programmes   institute_programmes[]
+  institute_trainers     institute_trainers[]
+  users                  users                    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  trainer_assignments    trainer_assignments[]
+
+  @@index([institute_name], map: "ix_institutes_institute_name")
+}
+
+model learning_courses {
+  id                        String               @id @default(uuid()) @db.VarChar(36)
+  creator_id                String               @db.VarChar(36)
+  title                     String               @db.VarChar(200)
+  slug                      String?              @db.VarChar(220)
+  thumbnail_url             String?              @db.VarChar(500)
+  description               String
+  category                  String               @db.VarChar(100)
+  difficulty                String               @db.VarChar(50)
+  skills                    Json                 @db.Json
+  related_careers           Json                 @db.Json
+  estimated_hours           Float
+  learning_objectives       Json                 @db.Json
+  prerequisites             Json                 @db.Json
+  require_sequential_unlock Boolean
+  moderation_status         String               @db.VarChar(50)
+  is_published              Boolean
+  avg_rating                Float
+  review_count              Int
+  enrollment_count          Int
+  created_at                DateTime @default(now())             @db.Timestamptz(6)
+  updated_at                DateTime @default(now())             @db.Timestamptz(6) @updatedAt
+  is_featured               Boolean              @default(false)
+  course_chapters           course_chapters[]
+  course_enrollments        course_enrollments[]
+  course_reviews            course_reviews[]
+  creator_profiles          creator_profiles     @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  learning_materials        learning_materials[]
+  lesson_progress           lesson_progress[]
+  programme_courses         programme_courses[]
+  quizzes                   quizzes[]
+
+  @@index([category], map: "ix_learning_courses_category")
+  @@index([creator_id], map: "ix_learning_courses_creator_id")
+  @@index([difficulty], map: "ix_learning_courses_difficulty")
+  @@index([is_published], map: "ix_learning_courses_is_published")
+  @@index([slug], map: "ix_learning_courses_slug")
+  @@index([title], map: "ix_learning_courses_title")
+}
+
+model learning_materials {
+  id               String           @id @default(uuid()) @db.VarChar(36)
+  course_id        String           @db.VarChar(36)
+  lesson_id        String?          @db.VarChar(36)
+  title            String           @db.VarChar(200)
+  material_type    String           @db.VarChar(50)
+  file_url         String           @db.VarChar(500)
+  file_size_bytes  Int
+  created_at       DateTime @default(now())         @db.Timestamptz(6)
+  learning_courses learning_courses @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  course_lessons   course_lessons?  @relation(fields: [lesson_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([course_id], map: "ix_learning_materials_course_id")
+  @@index([lesson_id], map: "ix_learning_materials_lesson_id")
+}
+
+model lesson_progress {
+  id                 String           @id @default(uuid()) @db.VarChar(36)
+  user_id            String           @db.VarChar(36)
+  lesson_id          String           @db.VarChar(36)
+  course_id          String           @db.VarChar(36)
+  is_completed       Boolean
+  exercise_completed Boolean
+  completed_at       DateTime?        @db.Timestamptz(6)
+  last_accessed_at   DateTime @default(now())         @db.Timestamptz(6)
+  learning_courses   learning_courses @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  course_lessons     course_lessons   @relation(fields: [lesson_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users              users            @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, lesson_id], map: "uix_user_lesson_progress")
+  @@index([course_id], map: "ix_lesson_progress_course_id")
+  @@index([lesson_id], map: "ix_lesson_progress_lesson_id")
+  @@index([user_id], map: "ix_lesson_progress_user_id")
+}
+
+model mentorship_profiles {
+  id                  String                @id @default(uuid()) @db.VarChar(36)
+  user_id             String                @unique @db.VarChar(36)
+  headline            String                @db.VarChar(200)
+  expertise           Json                  @db.Json
+  experience_years    Int?
+  linkedin_url        String?               @db.VarChar(500)
+  github_url          String?               @db.VarChar(500)
+  available_slots     Int?
+  is_verified         Boolean
+  rating              String?               @db.VarChar(20)
+  created_at          DateTime @default(now())              @db.Timestamptz(6)
+  users               users                 @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  mentorship_requests mentorship_requests[]
+}
+
+model mentorship_requests {
+  id                  String              @id @default(uuid()) @db.VarChar(36)
+  mentor_id           String              @db.VarChar(36)
+  student_id          String              @db.VarChar(36)
+  topic               String              @db.VarChar(200)
+  message             String
+  status              String              @db.VarChar(50)
+  created_at          DateTime @default(now())            @db.Timestamptz(6)
+  mentorship_profiles mentorship_profiles @relation(fields: [mentor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users               users               @relation(fields: [student_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model micro_assignments {
+  id                      String                    @id @default(uuid()) @db.VarChar(36)
+  organization_id         String                    @db.VarChar(36)
+  title                   String                    @db.VarChar(200)
+  description             String
+  category                String                    @db.VarChar(100)
+  required_skills         Json                      @db.Json
+  required_education      String                    @db.VarChar(100)
+  difficulty              String                    @db.VarChar(32)
+  positions_available     Int
+  estimated_workload      String                    @db.VarChar(120)
+  expected_hours_per_week Int
+  duration_weeks          Int
+  start_date              DateTime?                 @db.Timestamptz(6)
+  deadline                DateTime?                 @db.Timestamptz(6)
+  application_deadline    DateTime?                 @db.Timestamptz(6)
+  location                String                    @db.VarChar(150)
+  is_remote               Boolean
+  compensation_type       String                    @db.VarChar(32)
+  compensation_amount     String?                   @db.VarChar(120)
+  educational_value       String?
+  deliverables            Json                      @db.Json
+  evaluation_criteria     Json                      @db.Json
+  required_documents      Json                      @db.Json
+  status                  String                    @db.VarChar(32)
+  created_at              DateTime @default(now())                  @db.Timestamptz(6)
+  updated_at              DateTime @default(now())                  @db.Timestamptz(6) @updatedAt
+  assignment_applications assignment_applications[]
+  assignment_messages     assignment_messages[]
+  assignment_submissions  assignment_submissions[]
+  assignment_workspaces   assignment_workspaces[]
+  organizations           organizations             @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization_reports    organization_reports[]
+  saved_assignments       saved_assignments[]
+  work_experience_records work_experience_records[]
+
+  @@index([category], map: "ix_micro_assignments_category")
+  @@index([organization_id], map: "ix_micro_assignments_organization_id")
+  @@index([status], map: "ix_micro_assignments_status")
+  @@index([title], map: "ix_micro_assignments_title")
+}
+
+model notification_preferences {
+  id               String   @id @default(uuid()) @db.VarChar(36)
+  user_id          String   @unique(map: "ix_notification_preferences_user_id") @db.VarChar(36)
+  in_app_enabled   Boolean
+  email_enabled    Boolean
+  categories_muted Json     @db.Json
+  updated_at       DateTime @default(now()) @db.Timestamptz(6) @updatedAt
+  users            users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model notifications {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  user_id    String   @db.VarChar(36)
+  title      String   @db.VarChar(200)
+  message    String
+  link_view  String?  @db.VarChar(100)
+  is_read    Boolean
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], map: "ix_notifications_user_id")
+}
+
+model opportunity_applications {
+  id                       String                   @id @default(uuid()) @db.VarChar(36)
+  opportunity_id           String                   @db.VarChar(36)
+  student_user_id          String                   @db.VarChar(36)
+  cv_id                    String?                  @db.VarChar(36)
+  cover_note               String?
+  status                   String                   @db.VarChar(32)
+  applied_at               DateTime @default(now())                 @db.Timestamptz(6)
+  updated_at               DateTime @default(now())                 @db.Timestamptz(6) @updatedAt
+  student_cvs              student_cvs?             @relation(fields: [cv_id], references: [id], onUpdate: NoAction)
+  employment_opportunities employment_opportunities @relation(fields: [opportunity_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                    users                    @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([opportunity_id, student_user_id], map: "uq_opp_student_application")
+  @@index([opportunity_id], map: "ix_opportunity_applications_opportunity_id")
+  @@index([status], map: "ix_opportunity_applications_status")
+  @@index([student_user_id], map: "ix_opportunity_applications_student_user_id")
+}
+
+model organization_reports {
+  id                String             @id @default(uuid()) @db.VarChar(36)
+  reporter_user_id  String             @db.VarChar(36)
+  organization_id   String             @db.VarChar(36)
+  assignment_id     String?            @db.VarChar(36)
+  reason_category   String             @db.VarChar(80)
+  details           String
+  status            String             @db.VarChar(32)
+  admin_notes       String?
+  created_at        DateTime @default(now())           @db.Timestamptz(6)
+  resolved_at       DateTime?          @db.Timestamptz(6)
+  micro_assignments micro_assignments? @relation(fields: [assignment_id], references: [id], onUpdate: NoAction)
+  organizations     organizations      @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users             users              @relation(fields: [reporter_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([assignment_id], map: "ix_organization_reports_assignment_id")
+  @@index([organization_id], map: "ix_organization_reports_organization_id")
+  @@index([reporter_user_id], map: "ix_organization_reports_reporter_user_id")
+  @@index([status], map: "ix_organization_reports_status")
+}
+
+model organizations {
+  id                       String                     @id @default(uuid()) @db.VarChar(36)
+  user_id                  String                     @unique(map: "ix_organizations_user_id") @db.VarChar(36)
+  company_name             String                     @db.VarChar(200)
+  industry                 String?                    @db.VarChar(120)
+  website                  String?                    @db.VarChar(255)
+  company_size             String?                    @db.VarChar(80)
+  description              String?
+  contact_email            String?                    @db.VarChar(255)
+  location                 String?                    @db.VarChar(200)
+  is_verified              Boolean
+  verification_status      String                     @db.VarChar(50)
+  created_at               DateTime @default(now())                   @db.Timestamptz(6)
+  updated_at               DateTime @default(now())                   @db.Timestamptz(6) @updatedAt
+  representative_name      String?                    @db.VarChar(150)
+  representative_role      String?                    @db.VarChar(100)
+  verification_doc_url     String?                    @db.VarChar(500)
+  assignment_workspaces    assignment_workspaces[]
+  employment_opportunities employment_opportunities[]
+  micro_assignments        micro_assignments[]
+  organization_reports     organization_reports[]
+  users                    users                      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  work_experience_records  work_experience_records[]
+
+  @@index([company_name], map: "ix_organizations_company_name")
+}
+
+model password_reset_tokens {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  email      String   @db.VarChar(255)
+  token_hash String   @db.VarChar(255)
+  is_used    Boolean
+  expires_at DateTime @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([email], map: "ix_password_reset_tokens_email")
+}
+
+model platform_settings {
+  id                          String   @id @default(uuid()) @db.VarChar(36)
+  key                         String   @unique @db.VarChar(50)
+  platform_name               String   @db.VarChar(120)
+  logo_url                    String?  @db.VarChar(500)
+  allow_registration          Boolean
+  allow_cc_applications       Boolean
+  email_notifications_enabled Boolean
+  otp_expire_minutes          String   @db.VarChar(10)
+  maintenance_mode            Boolean
+  privacy_policy              String
+  terms_and_conditions        String
+  resume_templates_enabled    Json     @db.Json
+  updated_by_user_id          String?  @db.VarChar(36)
+  updated_at                  DateTime @default(now()) @db.Timestamptz(6) @updatedAt
+}
+
+model portfolio_analytics {
+  id                 String             @id @default(uuid()) @db.VarChar(36)
+  portfolio_id       String             @db.VarChar(36)
+  event_type         String             @db.VarChar(40)
+  project_id         String?            @db.VarChar(36)
+  referrer_source    String?            @db.VarChar(120)
+  created_at         DateTime @default(now())           @db.Timestamptz(6)
+  student_portfolios student_portfolios @relation(fields: [portfolio_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([portfolio_id], map: "ix_portfolio_analytics_portfolio_id")
+}
+
+model programme_courses {
+  id                   String               @id @default(uuid()) @db.VarChar(36)
+  programme_id         String               @db.VarChar(36)
+  course_id            String               @db.VarChar(36)
+  order_index          Int
+  is_mandatory         Boolean
+  created_at           DateTime @default(now())             @db.Timestamptz(6)
+  learning_courses     learning_courses     @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_programmes institute_programmes @relation(fields: [programme_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([programme_id, course_id], map: "uq_programme_course")
+  @@index([course_id], map: "ix_programme_courses_course_id")
+  @@index([programme_id], map: "ix_programme_courses_programme_id")
+}
+
+model project_ai_usage {
+  id                 String            @id @default(uuid()) @db.VarChar(36)
+  student_user_id    String            @db.VarChar(36)
+  student_project_id String?           @db.VarChar(36)
+  assistant_mode     String            @db.VarChar(32)
+  prompt_summary     String?           @db.VarChar(255)
+  usage_date         String            @db.VarChar(10)
+  created_at         DateTime @default(now())          @db.Timestamptz(6)
+  student_projects   student_projects? @relation(fields: [student_project_id], references: [id], onUpdate: NoAction)
+  users              users             @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([student_user_id], map: "ix_project_ai_usage_student_user_id")
+  @@index([usage_date], map: "ix_project_ai_usage_usage_date")
+}
+
+model project_milestones {
+  id                 String           @id @default(uuid()) @db.VarChar(36)
+  student_project_id String           @db.VarChar(36)
+  title              String           @db.VarChar(200)
+  description        String?
+  order_index        Int
+  is_completed       Boolean
+  completed_at       DateTime?        @db.Timestamptz(6)
+  created_at         DateTime @default(now())         @db.Timestamptz(6)
+  student_projects   student_projects @relation(fields: [student_project_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([student_project_id], map: "ix_project_milestones_student_project_id")
+}
+
+model project_reviews {
+  id                  String           @id @default(uuid()) @db.VarChar(36)
+  student_project_id  String           @db.VarChar(36)
+  reviewer_user_id    String?          @db.VarChar(36)
+  reviewer_type       String           @db.VarChar(32)
+  functionality_score Float
+  code_quality_score  Float
+  design_score        Float
+  documentation_score Float
+  overall_score       Float
+  feedback            String?
+  suggestions         String?
+  decision            String           @db.VarChar(32)
+  created_at          DateTime @default(now())         @db.Timestamptz(6)
+  users               users?           @relation(fields: [reviewer_user_id], references: [id], onUpdate: NoAction)
+  student_projects    student_projects @relation(fields: [student_project_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([student_project_id], map: "ix_project_reviews_student_project_id")
+}
+
+model project_submissions {
+  id                 String           @id @default(uuid()) @db.VarChar(36)
+  student_project_id String           @db.VarChar(36)
+  student_user_id    String           @db.VarChar(36)
+  version_number     Int
+  deliverable_notes  String?
+  github_url         String?          @db.VarChar(500)
+  live_url           String?          @db.VarChar(500)
+  screenshots        Json             @db.Json
+  attached_files     Json             @db.Json
+  submitted_at       DateTime @default(now())         @db.Timestamptz(6)
+  student_projects   student_projects @relation(fields: [student_project_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users              users            @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([student_project_id], map: "ix_project_submissions_student_project_id")
+  @@index([student_user_id], map: "ix_project_submissions_student_user_id")
+}
+
+model project_templates {
+  id                       String             @id @default(uuid()) @db.VarChar(36)
+  title                    String             @db.VarChar(200)
+  slug                     String             @unique(map: "ix_project_templates_slug") @db.VarChar(220)
+  thumbnail_url            String?            @db.VarChar(500)
+  description              String
+  category                 String             @db.VarChar(100)
+  difficulty               String             @db.VarChar(32)
+  required_skills          Json               @db.Json
+  recommended_technologies Json               @db.Json
+  estimated_hours          Float
+  learning_objectives      Json               @db.Json
+  milestones_template      Json               @db.Json
+  deliverables             Json               @db.Json
+  evaluation_criteria      Json               @db.Json
+  resources                Json               @db.Json
+  is_published             Boolean
+  created_at               DateTime @default(now())           @db.Timestamptz(6)
+  student_projects         student_projects[]
+
+  @@index([category], map: "ix_project_templates_category")
+  @@index([difficulty], map: "ix_project_templates_difficulty")
+  @@index([title], map: "ix_project_templates_title")
+}
+
+model quiz_attempts {
+  id                     String                   @id @default(uuid()) @db.VarChar(36)
+  quiz_id                String                   @db.VarChar(36)
+  user_id                String                   @db.VarChar(36)
+  score                  Float
+  max_score              Float
+  percentage             Float
+  passed                 Boolean
+  time_taken_seconds     Int
+  status                 String                   @db.VarChar(50)
+  started_at             DateTime @default(now())                 @db.Timestamptz(6)
+  submitted_at           DateTime @default(now())                 @db.Timestamptz(6)
+  assessment_submissions assessment_submissions[]
+  quizzes                quizzes                  @relation(fields: [quiz_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                  users                    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  quiz_responses         quiz_responses[]
+
+  @@index([quiz_id], map: "ix_quiz_attempts_quiz_id")
+  @@index([user_id], map: "ix_quiz_attempts_user_id")
+}
+
+model quiz_questions {
+  id                  String           @id @default(uuid()) @db.VarChar(36)
+  quiz_id             String           @db.VarChar(36)
+  question_text       String
+  question_type       String           @db.VarChar(50)
+  options_json        Json             @db.Json
+  correct_answer_json Json             @db.Json
+  explanation         String?
+  difficulty          String           @db.VarChar(50)
+  topic               String?          @db.VarChar(120)
+  marks               Float
+  ai_generated        Boolean
+  approval_status     String           @db.VarChar(50)
+  order_index         Int
+  created_at          DateTime @default(now())         @db.Timestamptz(6)
+  quizzes             quizzes          @relation(fields: [quiz_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  quiz_responses      quiz_responses[]
+
+  @@index([quiz_id], map: "ix_quiz_questions_quiz_id")
+}
+
+model quiz_responses {
+  id                  String         @id @default(uuid()) @db.VarChar(36)
+  attempt_id          String         @db.VarChar(36)
+  question_id         String         @db.VarChar(36)
+  student_answer_json Json?          @db.Json
+  is_correct          Boolean?
+  marks_awarded       Float
+  feedback            String?
+  quiz_attempts       quiz_attempts  @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  quiz_questions      quiz_questions @relation(fields: [question_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([attempt_id], map: "ix_quiz_responses_attempt_id")
+  @@index([question_id], map: "ix_quiz_responses_question_id")
+}
+
+model quizzes {
+  id                    String                  @id @default(uuid()) @db.VarChar(36)
+  course_id             String                  @db.VarChar(36)
+  chapter_id            String?                 @db.VarChar(36)
+  creator_id            String                  @db.VarChar(36)
+  title                 String                  @db.VarChar(200)
+  quiz_category         String                  @db.VarChar(50)
+  is_timed              Boolean
+  time_limit_minutes    Int?
+  passing_percentage    Float
+  max_attempts          Int
+  randomize_questions   Boolean
+  randomize_options     Boolean
+  is_published          Boolean
+  created_at            DateTime @default(now())                @db.Timestamptz(6)
+  institute_assessments institute_assessments[]
+  quiz_attempts         quiz_attempts[]
+  quiz_questions        quiz_questions[]
+  course_chapters       course_chapters?        @relation(fields: [chapter_id], references: [id], onUpdate: NoAction)
+  learning_courses      learning_courses        @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  creator_profiles      creator_profiles        @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([chapter_id], map: "ix_quizzes_chapter_id")
+  @@index([course_id], map: "ix_quizzes_course_id")
+  @@index([creator_id], map: "ix_quizzes_creator_id")
+}
+
+model saved_assignments {
+  id                String            @id @default(uuid()) @db.VarChar(36)
+  assignment_id     String            @db.VarChar(36)
+  student_user_id   String            @db.VarChar(36)
+  created_at        DateTime @default(now())          @db.Timestamptz(6)
+  micro_assignments micro_assignments @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users             users             @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([assignment_id, student_user_id], map: "uq_saved_assignment_student")
+  @@index([assignment_id], map: "ix_saved_assignments_assignment_id")
+  @@index([student_user_id], map: "ix_saved_assignments_student_user_id")
+}
+
+model saved_opportunities {
+  id                       String                   @id @default(uuid()) @db.VarChar(36)
+  opportunity_id           String                   @db.VarChar(36)
+  student_user_id          String                   @db.VarChar(36)
+  created_at               DateTime @default(now())                 @db.Timestamptz(6)
+  employment_opportunities employment_opportunities @relation(fields: [opportunity_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                    users                    @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([opportunity_id, student_user_id], map: "uq_saved_opp_student")
+  @@index([opportunity_id], map: "ix_saved_opportunities_opportunity_id")
+  @@index([student_user_id], map: "ix_saved_opportunities_student_user_id")
+}
+
+model skill_assessment_history {
+  id               String         @id @default(uuid()) @db.VarChar(36)
+  student_skill_id String         @db.VarChar(36)
+  student_user_id  String         @db.VarChar(36)
+  previous_level   String?        @db.VarChar(32)
+  new_level        String         @db.VarChar(32)
+  previous_score   Float?
+  new_score        Float
+  trigger_source   String         @db.VarChar(120)
+  notes            String?
+  assessed_at      DateTime @default(now())       @db.Timestamptz(6)
+  student_skills   student_skills @relation(fields: [student_skill_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users            users          @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([student_skill_id], map: "ix_skill_assessment_history_student_skill_id")
+  @@index([student_user_id], map: "ix_skill_assessment_history_student_user_id")
+}
+
+model skill_correction_requests {
+  id                                                         String         @id @default(uuid()) @db.VarChar(36)
+  student_skill_id                                           String         @db.VarChar(36)
+  student_user_id                                            String         @db.VarChar(36)
+  requested_level                                            String         @db.VarChar(32)
+  reason                                                     String
+  supporting_url                                             String?        @db.VarChar(500)
+  status                                                     String         @db.VarChar(32)
+  reviewed_by_user_id                                        String?        @db.VarChar(36)
+  review_notes                                               String?
+  created_at                                                 DateTime @default(now())       @db.Timestamptz(6)
+  reviewed_at                                                DateTime?      @db.Timestamptz(6)
+  users_skill_correction_requests_reviewed_by_user_idTousers users?         @relation("skill_correction_requests_reviewed_by_user_idTousers", fields: [reviewed_by_user_id], references: [id], onUpdate: NoAction)
+  student_skills                                             student_skills @relation(fields: [student_skill_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_skill_correction_requests_student_user_idTousers     users          @relation("skill_correction_requests_student_user_idTousers", fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([status], map: "ix_skill_correction_requests_status")
+  @@index([student_skill_id], map: "ix_skill_correction_requests_student_skill_id")
+  @@index([student_user_id], map: "ix_skill_correction_requests_student_user_id")
+}
+
+model skill_evidence {
+  id                                              String         @id @default(uuid()) @db.VarChar(36)
+  student_skill_id                                String         @db.VarChar(36)
+  student_user_id                                 String         @db.VarChar(36)
+  source_type                                     String         @db.VarChar(50)
+  source_id                                       String         @db.VarChar(64)
+  source_title                                    String         @db.VarChar(255)
+  score_awarded                                   Float?
+  weight                                          Float
+  is_verified                                     Boolean
+  verified_by_user_id                             String?        @db.VarChar(36)
+  notes                                           String?
+  created_at                                      DateTime @default(now())       @db.Timestamptz(6)
+  student_skills                                  student_skills @relation(fields: [student_skill_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_skill_evidence_student_user_idTousers     users          @relation("skill_evidence_student_user_idTousers", fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_skill_evidence_verified_by_user_idTousers users?         @relation("skill_evidence_verified_by_user_idTousers", fields: [verified_by_user_id], references: [id], onUpdate: NoAction)
+
+  @@index([student_skill_id], map: "ix_skill_evidence_student_skill_id")
+  @@index([student_user_id], map: "ix_skill_evidence_student_user_id")
+}
+
+model student_cvs {
+  id                       String                     @id @default(uuid()) @db.VarChar(36)
+  student_user_id          String                     @db.VarChar(36)
+  title                    String                     @db.VarChar(200)
+  template_name            String                     @db.VarChar(50)
+  font_family              String                     @db.VarChar(50)
+  layout_style             String                     @db.VarChar(50)
+  target_role              String?                    @db.VarChar(150)
+  summary_style            String                     @db.VarChar(50)
+  professional_summary     String?
+  career_objective         String?
+  manual_data              Json                       @db.Json
+  sections_config          Json                       @db.Json
+  is_default               Boolean
+  created_at               DateTime @default(now())                   @db.Timestamptz(6)
+  updated_at               DateTime @default(now())                   @db.Timestamptz(6) @updatedAt
+  opportunity_applications opportunity_applications[]
+  users                    users                      @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([student_user_id], map: "ix_student_cvs_student_user_id")
+}
+
+model student_portfolios {
+  id                   String                @id @default(uuid()) @db.VarChar(36)
+  student_user_id      String                @unique(map: "ix_student_portfolios_student_user_id") @db.VarChar(36)
+  username             String                @unique(map: "ix_student_portfolios_username") @db.VarChar(80)
+  headline             String?               @db.VarChar(200)
+  about                String?
+  template_name        String                @db.VarChar(50)
+  layout_style         String                @db.VarChar(50)
+  is_public            Boolean
+  show_contact         Boolean
+  show_education       Boolean
+  show_projects        Boolean
+  show_certificates    Boolean
+  show_experience      Boolean
+  allow_cv_download    Boolean
+  github_url           String?               @db.VarChar(500)
+  linkedin_url         String?               @db.VarChar(500)
+  website_url          String?               @db.VarChar(500)
+  section_order        Json                  @db.Json
+  featured_project_ids Json                  @db.Json
+  created_at           DateTime @default(now())              @db.Timestamptz(6)
+  updated_at           DateTime @default(now())              @db.Timestamptz(6) @updatedAt
+  portfolio_analytics  portfolio_analytics[]
+  users                users                 @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model student_projects {
+  id                  String                @id @default(uuid()) @db.VarChar(36)
+  student_user_id     String                @db.VarChar(36)
+  template_id         String?               @db.VarChar(36)
+  title               String                @db.VarChar(200)
+  description         String?
+  category            String                @db.VarChar(100)
+  difficulty          String                @db.VarChar(32)
+  technologies        Json                  @db.Json
+  skills_targeted     Json                  @db.Json
+  status              String                @db.VarChar(32)
+  progress_percentage Float
+  notes               String?
+  github_url          String?               @db.VarChar(500)
+  live_url            String?               @db.VarChar(500)
+  screenshots         Json                  @db.Json
+  attached_files      Json                  @db.Json
+  is_public_portfolio Boolean
+  evaluation_score    Float?
+  verification_status String                @db.VarChar(32)
+  reviewer_feedback   String?
+  completed_at        DateTime?             @db.Timestamptz(6)
+  created_at          DateTime @default(now())              @db.Timestamptz(6)
+  updated_at          DateTime @default(now())              @db.Timestamptz(6) @updatedAt
+  project_ai_usage    project_ai_usage[]
+  project_milestones  project_milestones[]
+  project_reviews     project_reviews[]
+  project_submissions project_submissions[]
+  users               users                 @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  project_templates   project_templates?    @relation(fields: [template_id], references: [id], onUpdate: NoAction)
+
+  @@index([status], map: "ix_student_projects_status")
+  @@index([student_user_id], map: "ix_student_projects_student_user_id")
+  @@index([template_id], map: "ix_student_projects_template_id")
+}
+
+model student_skills {
+  id                                              String                      @id @default(uuid()) @db.VarChar(36)
+  student_user_id                                 String                      @db.VarChar(36)
+  skill_name                                      String                      @db.VarChar(120)
+  category                                        String                      @db.VarChar(80)
+  proficiency_level                               String                      @db.VarChar(32)
+  score                                           Float
+  verification_status                             String                      @db.VarChar(32)
+  verified_by_user_id                             String?                     @db.VarChar(36)
+  verified_at                                     DateTime?                   @db.Timestamptz(6)
+  evidence_count                                  Int
+  last_assessed_at                                DateTime @default(now())                    @db.Timestamptz(6)
+  created_at                                      DateTime @default(now())                    @db.Timestamptz(6)
+  updated_at                                      DateTime @default(now())                    @db.Timestamptz(6) @updatedAt
+  skill_assessment_history                        skill_assessment_history[]
+  skill_correction_requests                       skill_correction_requests[]
+  skill_evidence                                  skill_evidence[]
+  users_student_skills_student_user_idTousers     users                       @relation("student_skills_student_user_idTousers", fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_student_skills_verified_by_user_idTousers users?                      @relation("student_skills_verified_by_user_idTousers", fields: [verified_by_user_id], references: [id], onUpdate: NoAction)
+
+  @@unique([student_user_id, skill_name], map: "uq_student_skill_name")
+  @@index([skill_name], map: "ix_student_skills_skill_name")
+  @@index([student_user_id], map: "ix_student_skills_student_user_id")
+}
+
+model trainer_assignments {
+  id                   String               @id @default(uuid()) @db.VarChar(36)
+  institute_id         String               @db.VarChar(36)
+  trainer_id           String               @db.VarChar(36)
+  programme_id         String               @db.VarChar(36)
+  batch_id             String               @db.VarChar(36)
+  role_label           String               @db.VarChar(80)
+  assigned_at          DateTime @default(now())             @db.Timestamptz(6)
+  institute_batches    institute_batches    @relation(fields: [batch_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institutes           institutes           @relation(fields: [institute_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_programmes institute_programmes @relation(fields: [programme_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  institute_trainers   institute_trainers   @relation(fields: [trainer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([trainer_id, batch_id], map: "uq_trainer_batch_assignment")
+  @@index([batch_id], map: "ix_trainer_assignments_batch_id")
+  @@index([institute_id], map: "ix_trainer_assignments_institute_id")
+  @@index([programme_id], map: "ix_trainer_assignments_programme_id")
+  @@index([trainer_id], map: "ix_trainer_assignments_trainer_id")
+}
+
+model user_education {
+  id                    String   @id @default(uuid()) @db.VarChar(36)
+  user_id               String   @unique @db.VarChar(36)
+  current_education     String   @db.VarChar(100)
+  institution_name      String?  @db.VarChar(200)
+  current_course_branch String?  @db.VarChar(150)
+  current_year_semester String?  @db.VarChar(50)
+  created_at            DateTime @default(now()) @db.Timestamptz(6)
+  users                 users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model user_profiles {
+  id                String   @id @default(uuid()) @db.VarChar(36)
+  user_id           String   @unique @db.VarChar(36)
+  full_name         String   @db.VarChar(150)
+  phone_number      String?
+  date_of_birth     String?
+  address           String?
+  avatar_url        String?  @db.VarChar(500)
+  bio               String?
+  reputation_points Int
+  reputation_level  String   @db.VarChar(50)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6) @updatedAt
+  users             users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model user_purposes {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  user_id    String   @db.VarChar(36)
+  purpose    String   @db.VarChar(100)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model user_roles {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  user_id    String   @db.VarChar(36)
+  role       String   @db.VarChar(50)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, role], map: "uq_user_role")
+  @@index([role], map: "ix_user_roles_role")
+  @@index([user_id], map: "ix_user_roles_user_id")
+}
+
+model user_saved_careers {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  user_id    String   @db.VarChar(36)
+  career_id  String   @db.VarChar(36)
+  notes      String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  careers    careers  @relation(fields: [career_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, career_id], map: "uix_user_saved_career")
+  @@index([career_id], map: "ix_user_saved_careers_career_id")
+  @@index([user_id], map: "ix_user_saved_careers_user_id")
+}
+
+model user_saved_courses {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  user_id   String   @db.VarChar(36)
+  course_id String   @db.VarChar(36)
+  saved_at  DateTime @default(now()) @db.Timestamptz(6)
+  courses   courses  @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users     users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, course_id], map: "uix_user_course_save")
+}
+
+model user_subject_interests {
+  id                String            @id @default(uuid()) @db.VarChar(36)
+  user_id           String            @db.VarChar(36)
+  subject_id        String            @db.VarChar(36)
+  interest_rating   Int
+  created_at        DateTime @default(now())          @db.Timestamptz(6)
+  academic_subjects academic_subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users             users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, subject_id], map: "uix_user_subject")
+}
+
+model users {
+  id                                                                             String                      @id @default(uuid()) @db.VarChar(36)
+  email                                                                          String                      @unique(map: "ix_users_email") @db.VarChar(255)
+  hashed_password                                                                String                      @db.VarChar(255)
+  is_verified                                                                    Boolean
+  is_new_user                                                                    Boolean
+  is_onboarded                                                                   Boolean
+  primary_purpose                                                                String?                     @db.VarChar(100)
+  role                                                                           String                      @db.VarChar(50)
+  is_active                                                                      Boolean
+  created_at                                                                     DateTime @default(now())                    @db.Timestamptz(6)
+  updated_at                                                                     DateTime @default(now())                    @db.Timestamptz(6) @updatedAt
+  admin_audit_logs                                                               admin_audit_logs[]
+  admin_permissions                                                              admin_permissions?
+  assessment_submissions_assessment_submissions_graded_by_user_idTousers         assessment_submissions[]    @relation("assessment_submissions_graded_by_user_idTousers")
+  assessment_submissions_assessment_submissions_student_user_idTousers           assessment_submissions[]    @relation("assessment_submissions_student_user_idTousers")
+  assignment_applications                                                        assignment_applications[]
+  assignment_messages                                                            assignment_messages[]
+  assignment_submissions_assignment_submissions_reviewed_by_user_idTousers       assignment_submissions[]    @relation("assignment_submissions_reviewed_by_user_idTousers")
+  assignment_submissions_assignment_submissions_student_user_idTousers           assignment_submissions[]    @relation("assignment_submissions_student_user_idTousers")
+  assignment_workspaces                                                          assignment_workspaces[]
+  attendance_audit_logs                                                          attendance_audit_logs[]
+  attendance_records_attendance_records_marked_by_user_idTousers                 attendance_records[]        @relation("attendance_records_marked_by_user_idTousers")
+  attendance_records_attendance_records_student_user_idTousers                   attendance_records[]        @relation("attendance_records_student_user_idTousers")
+  attendance_sessions                                                            attendance_sessions[]
+  batch_enrollments                                                              batch_enrollments[]
+  career_assessments                                                             career_assessments[]
+  career_recommendations                                                         career_recommendations[]
+  career_roadmaps                                                                career_roadmaps[]
+  cc_applications                                                                cc_applications[]
+  community_comments                                                             community_comments[]
+  community_members                                                              community_members[]
+  community_messages                                                             community_messages[]
+  community_posts                                                                community_posts[]
+  content_reports                                                                content_reports[]
+  course_enrollments                                                             course_enrollments[]
+  course_reviews                                                                 course_reviews[]
+  creator_followers                                                              creator_followers[]
+  creator_profiles                                                               creator_profiles?
+  creator_ratings                                                                creator_ratings[]
+  deployments                                                                    deployments[]
+  github_accounts                                                                github_accounts?
+  hackathon_teams                                                                hackathon_teams[]
+  hosting_connections                                                            hosting_connections[]
+  institute_assessments                                                          institute_assessments[]
+  institute_certificates_institute_certificates_issued_by_user_idTousers         institute_certificates[]    @relation("institute_certificates_issued_by_user_idTousers")
+  institute_certificates_institute_certificates_student_user_idTousers           institute_certificates[]    @relation("institute_certificates_student_user_idTousers")
+  institute_invitations_institute_invitations_accepted_by_user_idTousers         institute_invitations[]     @relation("institute_invitations_accepted_by_user_idTousers")
+  institute_invitations_institute_invitations_invited_by_user_idTousers          institute_invitations[]     @relation("institute_invitations_invited_by_user_idTousers")
+  institute_trainers                                                             institute_trainers[]
+  institutes                                                                     institutes?
+  lesson_progress                                                                lesson_progress[]
+  mentorship_profiles                                                            mentorship_profiles?
+  mentorship_requests                                                            mentorship_requests[]
+  notification_preferences                                                       notification_preferences?
+  notifications                                                                  notifications[]
+  opportunity_applications                                                       opportunity_applications[]
+  organization_reports                                                           organization_reports[]
+  organizations                                                                  organizations?
+  project_ai_usage                                                               project_ai_usage[]
+  project_reviews                                                                project_reviews[]
+  project_submissions                                                            project_submissions[]
+  quiz_attempts                                                                  quiz_attempts[]
+  saved_assignments                                                              saved_assignments[]
+  saved_opportunities                                                            saved_opportunities[]
+  skill_assessment_history                                                       skill_assessment_history[]
+  skill_correction_requests_skill_correction_requests_reviewed_by_user_idTousers skill_correction_requests[] @relation("skill_correction_requests_reviewed_by_user_idTousers")
+  skill_correction_requests_skill_correction_requests_student_user_idTousers     skill_correction_requests[] @relation("skill_correction_requests_student_user_idTousers")
+  skill_evidence_skill_evidence_student_user_idTousers                           skill_evidence[]            @relation("skill_evidence_student_user_idTousers")
+  skill_evidence_skill_evidence_verified_by_user_idTousers                       skill_evidence[]            @relation("skill_evidence_verified_by_user_idTousers")
+  student_cvs                                                                    student_cvs[]
+  student_portfolios                                                             student_portfolios?
+  student_projects                                                               student_projects[]
+  student_skills_student_skills_student_user_idTousers                           student_skills[]            @relation("student_skills_student_user_idTousers")
+  student_skills_student_skills_verified_by_user_idTousers                       student_skills[]            @relation("student_skills_verified_by_user_idTousers")
+  user_education                                                                 user_education?
+  user_profiles                                                                  user_profiles?
+  user_purposes                                                                  user_purposes[]
+  user_roles                                                                     user_roles[]
+  user_saved_careers                                                             user_saved_careers[]
+  user_saved_courses                                                             user_saved_courses[]
+  user_subject_interests                                                         user_subject_interests[]
+  work_experience_records                                                        work_experience_records[]
+}
+
+model work_experience_records {
+  id                     String            @id @default(uuid()) @db.VarChar(36)
+  organization_id        String            @db.VarChar(36)
+  assignment_id          String            @db.VarChar(36)
+  student_user_id        String            @db.VarChar(36)
+  student_name           String            @db.VarChar(200)
+  organization_name      String            @db.VarChar(200)
+  assignment_title       String            @db.VarChar(200)
+  assignment_description String?
+  skills_demonstrated    Json              @db.Json
+  start_date             DateTime?         @db.Timestamptz(6)
+  completion_date        DateTime @default(now())          @db.Timestamptz(6)
+  working_hours          Int?
+  compensation_type      String            @db.VarChar(50)
+  supervisor_name        String?           @db.VarChar(150)
+  performance_score      Float?
+  performance_feedback   String?
+  verification_status    String            @db.VarChar(32)
+  certificate_code       String?           @unique(map: "ix_work_experience_records_certificate_code") @db.VarChar(64)
+  certificate_issued_at  DateTime?         @db.Timestamptz(6)
+  is_public              Boolean
+  created_at             DateTime @default(now())          @db.Timestamptz(6)
+  micro_assignments      micro_assignments @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organizations          organizations     @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                  users             @relation(fields: [student_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([assignment_id, student_user_id], map: "uq_work_exp_assignment_student")
+  @@index([assignment_id], map: "ix_work_experience_records_assignment_id")
+  @@index([organization_id], map: "ix_work_experience_records_organization_id")
+  @@index([student_user_id], map: "ix_work_experience_records_student_user_id")
+}

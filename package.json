@@ -1,0 +1,17 @@
+{
+  "name": "skillgen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SkillGen — AI-Powered Career Guidance, Learning & Student Development Platform (PERN Stack)",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build",
+    "build": "npm run build:backend && npm run build:frontend",
+    "test": "npm --prefix backend test",
+    "lint": "npm --prefix frontend run lint",
+    "start": "npm --prefix backend start"
+  }
+}

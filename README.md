@@ -77,73 +77,96 @@ $$\text{DISCOVER} \longrightarrow \text{EXPLORE} \longrightarrow \text{LEARN} \l
 | Layer | Technologies |
 |---|---|
 | **Frontend** | React 19, Vite, TypeScript, Tailwind CSS, Framer Motion, Lucide React Icons |
-| **Backend** | Python 3.12, FastAPI, SQLAlchemy 2.0, Pydantic v2, Argon2-cffi, PyJWT, HTTPX |
-| **Database** | Supabase PostgreSQL (with SQLite zero-config local development fallback) |
+| **Backend** | Node.js, TypeScript 5.8, Express 4, Prisma ORM 6, Zod, Argon2, JsonWebToken, Multer, PDFKit |
+| **Database** | PostgreSQL (Supabase PostgreSQL via Prisma) |
 | **Email Service** | Resend API (with transparent dev fallback logging) |
-| **Third-Party APIs** | GitHub REST API, Vercel API |
+| **Third-Party APIs** | GitHub REST API, Vercel API, Google Gemini / OpenAI |
 
 ---
 
 ## 📁 Repository Directory Structure
 
 ```
-d:\skillgen\project\
+skillgen/
 ├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   │   ├── deps.py               # Authentication & Admin RBAC dependencies
-│   │   │   └── v1/
-│   │   │       ├── auth.py           # Sign in, Sign up, OTP verify, Password reset
-│   │   │       ├── onboarding.py     # New user welcome and purpose selection
-│   │   │       ├── careers.py        # 10-dimension questionnaire & career matching
-│   │   │       ├── subjects.py       # Subject-based discovery & 5-factor scoring
-│   │   │       ├── courses.py        # External certified course catalogue
-│   │   │       ├── communities.py    # Channels, chat, forum Q&A, and mentorship
-│   │   │       ├── hackathons.py     # Hackathon catalogue & team formation
-│   │   │       ├── deployments.py    # GitHub repo detection & cloud deployment
-│   │   │       ├── dashboard.py      # Personal student dashboard overview
-│   │   │       └── admin.py          # Platform analytics & moderation
-│   │   ├── core/
-│   │   │   ├── config.py             # Pydantic BaseSettings & env loading
-│   │   │   ├── security.py           # Argon2 hashing, OTP generation, and JWT
-│   │   │   ├── database.py           # SQLAlchemy engine & session dependency
-│   │   │   └── email.py              # Resend API client with HTML OTP template
-│   │   ├── models/                   # Database models with relationships & foreign keys
-│   │   ├── schemas/                  # Pydantic request/response models
-│   │   ├── services/
-│   │   │   ├── recommendation_engine.py # Career matching & weighted subject scoring
-│   │   │   └── seed_data.py          # Initial database seeding
-│   │   └── main.py                   # FastAPI app entrypoint with CORS & lifespan
+│   ├── prisma/
+│   │   └── schema.prisma              # Introspected PostgreSQL schema (105 models)
+│   ├── src/
+│   │   ├── config/
+│   │   │   ├── env.ts                 # Environment configuration loading
+│   │   │   └── db.ts                  # Prisma PostgreSQL client instance
+│   │   ├── middleware/
+│   │   │   ├── auth.ts                # Auth & RBAC middleware guards
+│   │   │   ├── errorHandler.ts        # FastAPI-compatible HTTP error handlers
+│   │   │   └── validate.ts            # Zod request validation middleware
+│   │   ├── routes/                    # 21 REST API route modules
+│   │   │   ├── auth.ts                # Sign in, Sign up, OTP verify, Password reset
+│   │   │   ├── onboarding.ts          # New user welcome and purpose selection
+│   │   │   ├── careers.ts             # 10-dimension questionnaire & career matching
+│   │   │   ├── subjects.ts            # Subject-based discovery & 5-factor scoring
+│   │   │   ├── courses.ts             # External certified course catalogue
+│   │   │   ├── communities.ts         # Channels, chat, forum Q&A, and mentorship
+│   │   │   ├── hackathons.ts          # Hackathon catalogue & team formation
+│   │   │   ├── deployments.ts         # GitHub repo detection & cloud deployment
+│   │   │   ├── dashboard.ts           # Personal student dashboard overview
+│   │   │   ├── learning.ts            # Guided learning courses & playlists
+│   │   │   ├── quizzes.ts             # Interactive skill & aptitude quizzes
+│   │   │   ├── creators.ts            # Creator showcase & follow endpoints
+│   │   │   ├── cc.ts                  # Content Creator Studio APIs
+│   │   │   ├── organizations.ts       # Organization workspace & internships
+│   │   │   ├── institutes.ts          # Institute cohorts & syllabus analytics
+│   │   │   ├── skills.ts              # Skills taxonomy & proficiency tracking
+│   │   │   ├── projects.ts            # Project builder & AI project mentor
+│   │   │   ├── careerPortfolio.ts     # Portfolio builder & PDF CV export
+│   │   │   ├── employment.ts          # Job/internship tracking & applications
+│   │   │   ├── platform.ts            # Global search, notifications & platform analytics
+│   │   │   └── admin.ts               # Platform analytics & moderation
+│   │   ├── serializers/
+│   │   │   └── index.ts               # Consistent snake_case API serializers
+│   │   ├── services/                  # Domain services (AI, PDFKit, storage, matching, skills)
+│   │   ├── utils/
+│   │   │   ├── cache.ts               # TTL cache helpers
+│   │   │   ├── email.ts               # Resend API client & dev OTP logging
+│   │   │   └── security.ts            # Argon2id hashing, OTP, JWT, AES-256-GCM encryption
+│   │   ├── app.ts                     # Express app factory with Helmet, gzip & CORS
+│   │   └── server.ts                  # Server process entrypoint & cache warm-up
 │   ├── tests/
-│   │   └── test_auth_and_guidance.py # Pytest test suite (9 passing tests)
-│   ├── requirements.txt
+│   │   ├── unit.test.ts               # Security, validation & recommendation unit tests
+│   │   └── api.test.ts                # Supertest Express route tests
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── vitest.config.ts
+│   ├── README.md
 │   └── .env.example
 ├── frontend/
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── auth/                 # SignInModal, SignUpModal, OtpModal, ForgotPassword
-│   │   │   ├── common/               # Button, Input, Modal, Card, Badge, Skeleton
-│   │   │   ├── layout/               # Navbar with reputation & Sidebar with 10 nav items
-│   │   │   └── onboarding/           # WelcomeOnboarding 4 feature cards
+│   │   │   ├── auth/                  # SignInModal, SignUpModal, OtpModal, ForgotPassword
+│   │   │   ├── common/                # Button, Input, Modal, Card, Badge, Skeleton
+│   │   │   ├── layout/                # Navbar with reputation & Sidebar nav
+│   │   │   └── onboarding/            # WelcomeOnboarding feature cards
 │   │   ├── context/
-│   │   │   ├── AuthContext.tsx       # Auth session & modal state provider
-│   │   │   └── ToastContext.tsx      # Framer-motion floating alert toasts
+│   │   │   ├── AuthContext.tsx        # Auth session & modal state provider
+│   │   │   └── ToastContext.tsx       # Floating alert toasts
 │   │   ├── services/
-│   │   │   └── api.ts                # Typed API client
+│   │   │   └── api.ts                 # Typed API client
 │   │   ├── types/
-│   │   │   └── index.ts              # TypeScript interfaces
-│   │   ├── views/                    # Feature views (Overview, Careers, Subjects, etc.)
-│   │   ├── App.tsx                   # Main router layout
+│   │   │   └── index.ts               # TypeScript interfaces
+│   │   ├── views/                     # Feature views (Overview, Careers, Subjects, etc.)
+│   │   ├── App.tsx                    # Main router layout
 │   │   ├── main.tsx
-│   │   └── index.css                 # Dark theme typography, glassmorphism, scrollbars
-│   ├── tailwind.config.js
-│   ├── vite.config.ts
+│   │   └── index.css                  # Theme typography, glassmorphism, scrollbars
+│   ├── vite.config.ts                 # Proxies /api to http://127.0.0.1:8000
 │   ├── package.json
 │   └── .env.example
 ├── supabase/
 │   ├── migrations/
 │   │   └── 20261031_initial_schema.sql # PostgreSQL DDL with indexes and foreign keys
-│   └── rls_policies.sql              # Supabase Row Level Security policies
+│   └── rls_policies.sql               # Supabase Row Level Security policies
+├── docs/
+│   ├── DEPLOYMENT.md                  # Production deployment & operations guide
+│   └── SKILLGEN_WEBSITE_AUDIT_REPORT.md
+├── package.json                       # Root workspace scripts
 └── README.md
 ```
 
@@ -153,32 +176,43 @@ d:\skillgen\project\
 
 ### 1. Prerequisites
 * **Node.js**: v18+ (tested on v24)
-* **Python**: 3.11+ (tested on 3.12)
 * **npm**: v9+
+* **PostgreSQL**: Supabase PostgreSQL instance
 
-### 2. Backend Setup
+### Root Commands (from repository root)
+```bash
+npm run install:all   # Install backend & frontend dependencies
+npm run build         # Build backend & frontend
+npm test              # Run backend test suite
+npm run lint          # Run frontend linter
+npm run dev:backend   # Start Express API (port 8000)
+npm run dev:frontend  # Start Vite frontend (port 5173)
+```
+
+### 2. Backend Setup (`backend/`)
 ```bash
 cd backend
 
-# Create and activate virtual environment
-python -m venv venv
-.\venv\Scripts\activate       # On Windows PowerShell
-# source venv/bin/activate    # On Linux / macOS
-
 # Install dependencies
-pip install -r requirements.txt
+npm install
 
 # Configure environment variables
 cp .env.example .env
 
-# Run automated tests
-python -m pytest
+# Generate Prisma client
+npm run prisma:generate
 
-# Start FastAPI server (runs on port 8000)
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+# Run automated tests
+npm test
+
+# Build TypeScript output
+npm run build
+
+# Start Express dev server (runs on port 8000)
+npm run dev
 ```
 
-### 3. Frontend Setup
+### 3. Frontend Setup (`frontend/`)
 ```bash
 cd frontend
 
@@ -194,8 +228,8 @@ npm run dev
 
 ### 4. Access the Application
 * **Frontend Web App**: [http://localhost:5173](http://localhost:5173)
-* **Backend API Docs (Swagger UI)**: [http://localhost:8000/docs](http://localhost:8000/docs)
-* **Interactive ReDoc**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
+* **Backend Health Check**: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
+* **Backend API Base**: [http://127.0.0.1:8000/api/v1](http://127.0.0.1:8000/api/v1)
 
 ---
 
@@ -224,9 +258,9 @@ When running locally without a Resend API key configured:
 3. In the SQL Editor, execute:
    * [`supabase/migrations/20261031_initial_schema.sql`](supabase/migrations/20261031_initial_schema.sql)
    * [`supabase/rls_policies.sql`](supabase/rls_policies.sql)
-4. Copy the connection string to `backend/.env`:
+4. Copy the connection string to `backend/.env` (use `?pgbouncer=true` on port `6543` for runtime):
    ```env
-   DATABASE_URL=postgresql://postgres:[YOUR-PASSWORD]@db.[YOUR-PROJECT-REF].supabase.co:5432/postgres
+   DATABASE_URL=postgresql://postgres:[YOUR-PASSWORD]@db.[YOUR-PROJECT-REF].supabase.co:6543/postgres?pgbouncer=true
    SUPABASE_URL=https://[YOUR-PROJECT-REF].supabase.co
    SUPABASE_ANON_KEY=[YOUR-ANON-KEY]
    ```
@@ -256,7 +290,8 @@ npx vercel
 * **Output Directory**: `dist`
 * **Framework Preset**: `Vite`
 
-### Deploying Backend to Render / Fly.io / Railway
-* **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-* **Python Version**: `3.12`
+### Deploying Backend (`backend/`) to Render / Fly.io / Railway
+* **Build Command**: `npm ci && npm run prisma:generate && npm run build`
+* **Start Command**: `npm start`
+* **Node Version**: `18+`
 * **Environment Variables**: Add all keys from `backend/.env.example`.

@@ -1,2 +1,16 @@
+# Dependencies & build outputs
+node_modules/
+dist/
 
+# Environment variables
+.env
+.env.local
+*.env.local
 frontend/.env
+backend/.env
+
+# Local databases, logs, and OS files
+*.db
+*.sqlite
+*.log
+.DS_Store
