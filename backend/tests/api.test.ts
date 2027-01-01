@@ -44,9 +44,23 @@ const mockUser = {
   institutes: null,
 };
 
+const revokedTokenSet = new Set<string>();
+
 vi.mock("../src/config/db.js", () => ({
   prisma: {
     $queryRaw: vi.fn(async () => [{ "?column?": 1 }]),
+    revoked_tokens: {
+      findUnique: vi.fn(async ({ where }: { where: { token_hash: string } }) =>
+        revokedTokenSet.has(where.token_hash)
+          ? { token_hash: where.token_hash, user_id: "user-student-1", expires_at: new Date(Date.now() + 60_000), revoked_at: new Date() }
+          : null
+      ),
+      upsert: vi.fn(async ({ create }: { create: { token_hash: string } }) => {
+        revokedTokenSet.add(create.token_hash);
+        return create;
+      }),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     users: {
       findFirst: vi.fn(async ({ where }: { where?: { id?: string } }) => {
         if (where?.id === "user-student-1") return mockUser;
@@ -306,6 +320,21 @@ describe("Express API Contract & RBAC", () => {
     } finally {
       clearRateLimitStore("auth_signin");
     }
+  });
+
+  it("revokes JWT access token server-side on POST /api/v1/auth/sign-out", async () => {
+    const token = createAccessToken("user-student-1", 15);
+    const authHeader = { Authorization: `Bearer ${token}` };
+
+    const beforeSignOut = await request(app).get("/api/v1/auth/me").set(authHeader);
+    expect(beforeSignOut.status).toBe(200);
+
+    const signOutRes = await request(app).post("/api/v1/auth/sign-out").set(authHeader);
+    expect(signOutRes.status).toBe(200);
+    expect(signOutRes.body.status).toBe("success");
+
+    const afterSignOut = await request(app).get("/api/v1/auth/me").set(authHeader);
+    expect(afterSignOut.status).toBe(401);
   });
 
   it("supports guest RIASEC assessment, engineering timed skill quiz, interest-based flags, and course status tracking", async () => {

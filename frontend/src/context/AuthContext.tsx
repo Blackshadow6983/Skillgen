@@ -146,6 +146,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = () => {
+    api.signOut().catch(() => {});
     api.setToken(null);
     setUser(null);
     setActiveWorkspace('student');

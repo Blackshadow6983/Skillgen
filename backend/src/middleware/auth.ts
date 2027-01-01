@@ -2,7 +2,8 @@ import type { NextFunction, Request, Response } from "express";
 import type { creator_profiles, user_roles, users } from "@prisma/client";
 import { prisma } from "../config/db.js";
 import { HttpError } from "../middleware/errorHandler.js";
-import { decodeAccessToken } from "../utils/security.js";
+import { fastCache } from "../utils/cache.js";
+import { decodeAccessToken, hashToken } from "../utils/security.js";
 
 export type UserWithRoles = users & {
   user_roles?: user_roles[];
@@ -28,7 +29,7 @@ export function getEffectiveRoles(user: UserWithRoles): string[] {
   return roles;
 }
 
-function extractBearerToken(req: Request): string | null {
+export function extractBearerToken(req: Request): string | null {
   const auth = req.headers.authorization;
   if (!auth) return null;
   const parts = auth.split(" ");
@@ -36,6 +37,31 @@ function extractBearerToken(req: Request): string | null {
     return parts[1].trim() || null;
   }
   return null;
+}
+
+async function isTokenRevoked(token: string, expSeconds?: number): Promise<boolean> {
+  const tokenHash = hashToken(token);
+  const cacheKey = `revoked:${tokenHash}`;
+  if (fastCache.get<boolean>(cacheKey) === true) {
+    return true;
+  }
+  try {
+    if (typeof prisma.revoked_tokens?.findUnique === "function") {
+      const row = await prisma.revoked_tokens.findUnique({
+        where: { token_hash: tokenHash },
+      });
+      if (row) {
+        const remaining = expSeconds
+          ? Math.max(60, expSeconds - Math.floor(Date.now() / 1000))
+          : 3600;
+        fastCache.set(cacheKey, true, remaining);
+        return true;
+      }
+    }
+  } catch {
+    // Do not crash auth if table unavailable in isolated mock tests
+  }
+  return false;
 }
 
 export async function getCurrentUserFromReq(
@@ -54,10 +80,18 @@ export async function getCurrentUserFromReq(
       "WWW-Authenticate": "Bearer",
     });
   }
-  const user = await prisma.users.findFirst({
-    where: { id: String(userId), is_active: true },
-    include: { user_roles: true },
-  });
+  const [user, revoked] = await Promise.all([
+    prisma.users.findFirst({
+      where: { id: String(userId), is_active: true },
+      include: { user_roles: true },
+    }),
+    isTokenRevoked(token, typeof payload.exp === "number" ? payload.exp : undefined),
+  ]);
+  if (revoked) {
+    throw new HttpError(401, "Session has been signed out. Please sign in again.", {
+      "WWW-Authenticate": "Bearer",
+    });
+  }
   if (!user) {
     throw new HttpError(401, "User not found or inactive", {
       "WWW-Authenticate": "Bearer",
@@ -74,10 +108,15 @@ export async function getCurrentUserOptionalFromReq(
   const payload = decodeAccessToken(token);
   const userId = payload?.sub;
   if (!userId) return null;
-  return prisma.users.findFirst({
-    where: { id: String(userId), is_active: true },
-    include: { user_roles: true },
-  });
+  const [user, revoked] = await Promise.all([
+    prisma.users.findFirst({
+      where: { id: String(userId), is_active: true },
+      include: { user_roles: true },
+    }),
+    isTokenRevoked(token, typeof payload.exp === "number" ? payload.exp : undefined),
+  ]);
+  if (revoked) return null;
+  return user;
 }
 
 export function requireAuth(

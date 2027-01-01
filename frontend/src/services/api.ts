@@ -181,6 +181,14 @@ class ApiClient {
     });
   }
 
+  signOut() {
+    if (!this.token) return Promise.resolve({ status: 'success' });
+    return this.request<any>('/auth/sign-out', {
+      method: 'POST',
+      keepalive: true,
+    });
+  }
+
   forgotPassword(email: string) {
     return this.request<any>('/auth/forgot-password', {
       method: 'POST',

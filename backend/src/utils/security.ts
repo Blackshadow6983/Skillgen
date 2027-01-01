@@ -98,14 +98,22 @@ export async function verifyOtp(
   return false;
 }
 
+export function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token, "utf8").digest("hex");
+}
+
 export function createAccessToken(
   subject: string,
   expiresInMinutes = settings.ACCESS_TOKEN_EXPIRE_MINUTES
 ): string {
-  return jwt.sign({ sub: String(subject) }, settings.SECRET_KEY, {
-    algorithm: settings.ALGORITHM,
-    expiresIn: expiresInMinutes * 60,
-  });
+  return jwt.sign(
+    { sub: String(subject), jti: crypto.randomUUID() },
+    settings.SECRET_KEY,
+    {
+      algorithm: settings.ALGORITHM,
+      expiresIn: expiresInMinutes * 60,
+    }
+  );
 }
 
 export function decodeAccessToken(token: string): jwt.JwtPayload | null {

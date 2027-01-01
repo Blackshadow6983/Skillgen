@@ -10,6 +10,7 @@ import {
   generateOtp,
   hashOtp,
   hashPassword,
+  hashToken,
   maskSensitiveData,
   verifyOtp,
   verifyPassword,
@@ -94,10 +95,15 @@ describe("Security & Crypto Parity", () => {
     expect(await verifyOtp("000000", hashed)).toBe(false);
   });
 
-  it("issues and decodes JWT access tokens", () => {
+  it("issues and decodes JWT access tokens with unique jti and SHA-256 hash", () => {
     const token = createAccessToken("user-123", 10);
+    const token2 = createAccessToken("user-123", 10);
     const decoded = decodeAccessToken(token);
+    const decoded2 = decodeAccessToken(token2);
     expect(decoded?.sub).toBe("user-123");
+    expect(typeof decoded?.jti).toBe("string");
+    expect(decoded?.jti).not.toBe(decoded2?.jti);
+    expect(hashToken(token)).toMatch(/^[a-f0-9]{64}$/);
     expect(decodeAccessToken("invalid.token.value")).toBeNull();
   });
 

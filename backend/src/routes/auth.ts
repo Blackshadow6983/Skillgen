@@ -1,17 +1,20 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth } from "../middleware/auth.js";
+import { extractBearerToken, requireAuth } from "../middleware/auth.js";
 import { settings } from "../config/env.js";
 import { prisma } from "../config/db.js";
+import { fastCache } from "../utils/cache.js";
 import { sendOtpEmail } from "../utils/email.js";
 import { asyncHandler, HttpError } from "../middleware/errorHandler.js";
 import { createRateLimiter } from "../middleware/rateLimit.js";
 import {
   createAccessToken,
+  decodeAccessToken,
   encryptField,
   generateOtp,
   hashOtp,
   hashPassword,
+  hashToken,
   verifyOtp,
   verifyPassword,
 } from "../utils/security.js";
@@ -587,10 +590,58 @@ router.post(
       }),
     ]);
 
+    const bearer = extractBearerToken(req);
+    await revokeRawTokenIfValid(bearer);
+
     res.json({
       status: "success",
       message:
         "Password has been successfully updated. You may now sign in.",
+    });
+  })
+);
+
+async function revokeRawTokenIfValid(token: string | null): Promise<void> {
+  if (!token) return;
+  const payload = decodeAccessToken(token);
+  if (!payload?.sub) return;
+
+  const tokenHash = hashToken(token);
+  const expMs =
+    typeof payload.exp === "number"
+      ? payload.exp * 1000
+      : Date.now() + settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60 * 1000;
+  const expiresAt = new Date(expMs);
+  const remainingSec = Math.max(60, Math.ceil((expMs - Date.now()) / 1000));
+
+  fastCache.set(`revoked:${tokenHash}`, true, remainingSec);
+
+  if (typeof prisma.revoked_tokens?.upsert === "function") {
+    await prisma.revoked_tokens.upsert({
+      where: { token_hash: tokenHash },
+      update: { expires_at: expiresAt },
+      create: {
+        token_hash: tokenHash,
+        user_id: String(payload.sub),
+        expires_at: expiresAt,
+      },
+    });
+  }
+  if (typeof prisma.revoked_tokens?.deleteMany === "function") {
+    await prisma.revoked_tokens
+      .deleteMany({ where: { expires_at: { lt: new Date() } } })
+      .catch(() => {});
+  }
+}
+
+router.post(
+  "/sign-out",
+  asyncHandler(async (req, res) => {
+    const token = extractBearerToken(req);
+    await revokeRawTokenIfValid(token);
+    res.json({
+      status: "success",
+      message: "Signed out successfully.",
     });
   })
 );
